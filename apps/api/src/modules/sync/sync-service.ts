@@ -17,15 +17,17 @@ import {
   isKnownStateId,
   journalEntryIdFor,
   journalEntryPayloadSchema,
+  linkSchema,
   normalizaColor,
   noteDocumentSchema,
   noteDocumentToPlainText,
+  pairKeyOf,
   prioritySchema,
   sanitiseIconRef,
   sanitiseTagColors,
   syncOperationSchema,
 } from '@orbit-hub/contracts';
-import type { IconRef } from '@orbit-hub/contracts';
+import type { IconRef, LinkType } from '@orbit-hub/contracts';
 import { and, eq } from 'drizzle-orm';
 
 import { getDatabase } from '../../db/client.js';
@@ -525,6 +527,31 @@ export function sanitisePayload(
           : null;
       continue;
     }
+
+    /*
+      Las dos puntas de un vinculo y su origen.
+
+      Una rama y no cinco por lo mismo que las de arriba: sin rama, el bucle no
+      tiene donde asignar la clave y **la tira**, aunque el allow-list diga que es
+      escribible. Y aqui el fallo seria el peor de los suyos: el push responderia
+      `applied` y el vinculo se insertaria sin puntas --o no se insertaria, porque
+      las dos son `not null`-- sin que nadie sepa por que.
+
+      Lo que **no** hace esta rama es decidir nada: el tipo cerrado, que las dos
+      puntas sean distintas y que el origen sea `manual` o `mention` los valida
+      `linkSchema` en el create, y `null` se deja pasar para que sea esa
+      validacion --o la del update-- la que lo nombre.
+    */
+    if (
+      key === 'fromType' ||
+      key === 'fromId' ||
+      key === 'toType' ||
+      key === 'toId' ||
+      key === 'origin'
+    ) {
+      clean[key] = value === null ? null : String(value);
+      continue;
+    }
   }
 
   return clean;
@@ -634,10 +661,14 @@ export class SyncService {
    * `assertCanWrite(null)` devuelve sin mirar nada --workspaces y dashboards son del
    * usuario--, asi que un bookmark sin espacio entraria por ahi **sin ningun chequeo**.
    * Es un 404 y no un 403 por la misma razon que en el resto: no confirmar que el id existe.
+   *
+   * `queEs` es el sustantivo del mensaje y no una comodidad: un vinculo personal
+   * pasa por aqui igual que un bookmark, y decirle "Bookmark not found" a quien
+   * mando un vinculo manda a buscar el problema a la pantalla equivocada.
    */
-  private assertOwnsUnassigned(row: StoredEntity, userId: string): void {
+  private assertOwnsUnassigned(row: StoredEntity, userId: string, queEs = 'Bookmark'): void {
     if ((row['ownerId'] as string | null) !== userId) {
-      throw HttpError.notFound('Bookmark not found');
+      throw HttpError.notFound(`${queEs} not found`);
     }
   }
 
@@ -714,6 +745,49 @@ export class SyncService {
     if (list === null) return null;
     void userId;
     return (list['workspaceId'] as string | null) ?? null;
+  }
+
+  /**
+   * El espacio de una punta de un vinculo, y la fila que lo dice.
+   *
+   * Son tres formas y no una: un espacio es su propio id; una carpeta, una lista,
+   * una nota, una coleccion y un bookmark llevan `workspace_id`; y una fila de
+   * lista no lo lleva --cuelga de su lista--, que es el mismo camino que
+   * `workspaceOfListItem` recorre para el resto de las escrituras.
+   *
+   * Se devuelve la fila junto al espacio porque el caso personal necesita una
+   * segunda cosa de ella, el duenio; volver a leerla seria preguntar dos veces lo
+   * que ya esta en la mano.
+   *
+   * Una punta que no existe --o que ya tiene lapida-- no se enlaza. Es un
+   * `rejected` con el motivo escrito y no un 404: esto no es una ruta que alguien
+   * abrio, es un lote de sync, y lo que el dispositivo necesita saber es que la
+   * operacion no se aplico.
+   */
+  private async resolverPuntaDeVinculo(
+    tipo: LinkType,
+    id: string,
+  ): Promise<{ workspaceId: string | null; row: StoredEntity }> {
+    const row = await syncRepository.findEntity(tipo, id);
+    if (row === null || row['deletedAt']) {
+      throw HttpError.validation(`A link cannot point at a ${tipo} that does not exist`);
+    }
+
+    if (tipo === 'workspace') return { workspaceId: row.id, row };
+
+    if (tipo === 'list_item') {
+      // Una fila de lista vive donde vive su lista: si la lista no esta --o esta
+      // borrada-- la punta tampoco, y una fila de lista sin lista no es algo que
+      // el arbol pueda dibujar.
+      const listId = row['listId'] as string | null;
+      const list = listId ? await syncRepository.findEntity('list', listId) : null;
+      if (list === null || list['deletedAt']) {
+        throw HttpError.validation('A link cannot point at an item whose list does not exist');
+      }
+      return { workspaceId: (list['workspaceId'] as string | null) ?? null, row };
+    }
+
+    return { workspaceId: this.workspaceDeLaFila(row), row };
   }
 
   /**
@@ -1325,6 +1399,163 @@ export class SyncService {
           return { status: 'applied', version: row.version };
         }
 
+        /*
+          Un vinculo: dos puntas que ya existen, y un espacio que el cliente no
+          manda.
+
+          El espacio y el duenio no son escribibles porque no hay una respuesta
+          unica para "donde vive esto": vive donde viven las dos cosas que une, si
+          es el mismo sitio, y si una de las dos es personal el vinculo tambien lo
+          es. Deducirlo aca y no creerle al cliente es lo que hace que la regla no
+          dependa de que todos los clientes la hagan bien, y lo que impide que un
+          vinculo quede en un espacio del que una de sus puntas no es.
+        */
+        case 'link': {
+          /*
+            **Regla 1.** Las dos puntas son del conjunto cerrado, no son la misma
+            y el origen es `manual` o `mention`.
+
+            Se valida el reclamo entero contra `linkSchema` y no campo por campo:
+            es el contrato, asi que un tipo nuevo --o un `origin` nuevo-- entra
+            solo el dia que el contrato lo acepte, y esta rama no se queda atras
+            en silencio.
+
+            Las dos columnas de pertenencia van en `null` porque en este punto no
+            se conocen: el servidor las decide en las reglas 5 y 6, y la fila que
+            se inserta abajo ya las lleva resueltas. Lo que se valida aqui es el
+            reclamo --que tipo, que id, que origen--, que es lo unico que el
+            cliente manda.
+          */
+          const valida = linkSchema.safeParse({
+            id: operation.entityId,
+            version: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            deletedAt: null,
+            workspaceId: null,
+            ownerId: null,
+            fromType: payload['fromType'],
+            fromId: payload['fromId'],
+            toType: payload['toType'],
+            toId: payload['toId'],
+            // Ausente tiene que quedar **ausente** para que el `default` del
+            // contrato ponga `manual`; un `undefined` escrito como clave no es lo
+            // mismo que no tenerla, y un `null` que llegue del cliente tiene que
+            // ser un rechazo y no un default.
+            ...(payload['origin'] === undefined ? {} : { origin: payload['origin'] }),
+            role: 'editor',
+            shared: false,
+          });
+          if (!valida.success) {
+            throw HttpError.validation(this.primerMotivoDe(valida.error));
+          }
+          const enlace = valida.data;
+
+          // **Reglas 2 y 3.** Cada punta se resuelve a su espacio, y una que no
+          // existe --o que ya esta borrada-- no se enlaza: la fila apuntaria a
+          // algo que el pull ya no trae.
+          const desde = await this.resolverPuntaDeVinculo(enlace.fromType, enlace.fromId);
+          const hasta = await this.resolverPuntaDeVinculo(enlace.toType, enlace.toId);
+
+          // **Regla 4.** Un vinculo no cruza espacios. Si cruzara, cada uno de los
+          // dos espacios tendria una fila que el otro no puede ver y que apunta a
+          // algo que no esta ahi: la respuesta a la primera pregunta del spec.
+          if (
+            desde.workspaceId !== null &&
+            hasta.workspaceId !== null &&
+            desde.workspaceId !== hasta.workspaceId
+          ) {
+            throw HttpError.validation('A link cannot cross spaces');
+          }
+
+          // **Regla 5.** Si alguna punta es personal --hoy, un bookmark sin
+          // espacio-- el vinculo es de quien lo crea, y solo si **todas** las
+          // puntas personales son suyas: el id de un bookmark ajeno no es una
+          // forma de colgarlo de un vinculo propio. Se comprueban todas y no la
+          // primera, porque un vinculo de dos bookmarks personales tiene dos, y
+          // con una sola comprobacion el segundo entra sin que nadie lo mire. La
+          // pertenencia manda sobre el espacio de la otra punta, porque al reves
+          // medio vinculo seria visible para gente que no puede ver el bookmark.
+          let workspaceDelVinculo: string | null = null;
+          let duenioDelVinculo: string | null = null;
+
+          const personales = [desde, hasta].filter((punta) => punta.workspaceId === null);
+
+          if (personales.length > 0) {
+            for (const punta of personales) {
+              this.assertOwnsUnassigned(punta.row, userId, 'Bookmark');
+            }
+            duenioDelVinculo = userId;
+          } else {
+            // **Regla 6.** Las dos en el mismo espacio: el permiso es la
+            // pertenencia al espacio, y el vinculo pertenece al espacio y no a una
+            // persona. Sin `target`: compartir un vinculo no es parte de esta
+            // fase, igual que en la coleccion y en el bookmark.
+            const espacio = desde.workspaceId as string;
+            await this.assertCanWrite(espacio, userId);
+            workspaceDelVinculo = espacio;
+          }
+
+          /*
+            **Regla 7.** La identidad de un vinculo es la pareja, no la fila.
+
+            Se busca la clave antes de insertar, y por eso `findEntity` no sirve:
+            el mismo par llega con el id de cada dispositivo. Tres finales y no
+            dos:
+
+            - existe y esta viva: la operacion se responde con su version y no se
+              escribe nada. Un bump le diria a cada dispositivo que el vinculo
+              cambio cuando es el mismo.
+            - existe con lapida: se revive. **Insertar no es una opcion**,
+              `links_pair_key_idx` es unico sobre las lapidas tambien.
+            - no existe: se inserta.
+          */
+          const pairKey = pairKeyOf(
+            enlace.fromType,
+            enlace.fromId,
+            enlace.toType,
+            enlace.toId,
+          );
+          const yaExiste = await syncRepository.findLinkByPairKey(pairKey);
+
+          if (yaExiste) {
+            if (!yaExiste['deletedAt']) {
+              return { status: 'applied', version: yaExiste.version };
+            }
+
+            /*
+              El revive conserva el origen que la fila ya tenia, y no toma el de
+              la operacion.
+
+              `mention` es lo unico que la reconciliacion de la etapa 2 puede
+              borrar, porque se puede volver a derivar del documento; `manual` es
+              un acto de alguien y no se reconstruye de nada. Si el revive pisara
+              `manual` con `mention`, la reconciliacion borraria un vinculo que
+              una persona hizo a mano, que es exactamente lo que el origen existe
+              para distinguir. Por el mismo motivo tampoco se reescriben la
+              pertenencia: la pareja es la misma pareja, y el espacio y el duenio
+              salen de ella.
+            */
+            const row = await syncRepository.updateEntity('link', yaExiste.id, {
+              deletedAt: null,
+            });
+            return { status: 'applied', version: row.version };
+          }
+
+          const row = await syncRepository.insertEntity('link', {
+            id: operation.entityId,
+            workspaceId: workspaceDelVinculo,
+            ownerId: duenioDelVinculo,
+            fromType: enlace.fromType,
+            fromId: enlace.fromId,
+            toType: enlace.toType,
+            toId: enlace.toId,
+            origin: enlace.origin,
+            pairKey,
+          });
+          return { status: 'applied', version: row.version };
+        }
+
         default:
           throw HttpError.validation(`The entity "${entity}" cannot be created`);
       }
@@ -1380,6 +1611,28 @@ export class SyncService {
         // falta cruzarlas con nada para saber de quien son. Sin esta rama un
         // delete de cualquiera de las dos se aplicaria sin comprobar nada.
         await this.assertCanDelete(this.workspaceDeLaFila(existing), userId);
+      } else if (entity === 'link') {
+        /*
+          Un vinculo se borra con `assertCanWrite`, y es la unica entidad de esta
+          cadena que lo hace.
+
+          No es un descuido. Para el resto el criterio es la **propiedad**,
+          porque una lapida es global y el editor no fue invitado a destruir lo
+          que es de otro. Un vinculo es lo unico de la lista que se puede volver a
+          derivar: la identidad es la pareja, asi que borrarlo y crearlo otra vez
+          deja **la misma fila**, con la misma clave, y no hay contenido que
+          recuperar. Negarle al editor el vinculo que si puede crear seria una
+          asimetria sin motivo.
+
+          Lo que si importa es que un miembro cualquiera no pueda tumbar el
+          vinculo personal de otra persona --lo vio en su pull y tiene el id--, y
+          por eso el caso sin espacio sigue siendo del duenio.
+        */
+        if (this.workspaceDeLaFila(existing) === null) {
+          this.assertOwnsUnassigned(existing, userId, 'Link');
+        } else {
+          await this.assertCanWrite(this.workspaceDeLaFila(existing), userId);
+        }
       }
 
       const row = await syncRepository.updateEntity(entity, operation.entityId, {}, {
@@ -1556,6 +1809,49 @@ export class SyncService {
             }
           }
         }
+      }
+    } else if (entity === 'link') {
+      /*
+        El permiso de un update es el del create: el espacio, o el duenio si el
+        vinculo es personal. Un miembro cualquiera del espacio no edita el vinculo
+        personal de otra persona ni con el id en la mano.
+      */
+      if (this.workspaceDeLaFila(existing) === null) {
+        this.assertOwnsUnassigned(existing, userId, 'Link');
+      } else {
+        await this.assertCanWrite(this.workspaceDeLaFila(existing), userId);
+      }
+
+      /*
+        Las puntas no se mueven, y el origen si.
+
+        `pair_key` la calcula el servidor y el indice unico la protege. Un update
+        que cambiara `fromId` dejaria la clave diciendo el par viejo: el indice
+        seguiria impidiendo la pareja anterior y no la nueva, que es justo lo que
+        la clave existe para impedir, y dos filas del mismo par entrarian por las
+        dos direcciones. Un vinculo no se mueve --se borra y se hace otro, que
+        revivir deja la misma fila--; lo unico que un update tiene para tocar es
+        `origin`, que es lo que la reconciliacion de la etapa 2 necesita.
+      */
+      const destino = sanitisePayload('link', operacion.payload);
+
+      for (const punta of ['fromType', 'fromId', 'toType', 'toId'] as const) {
+        if (!(punta in destino)) continue;
+        if (destino[punta] !== existing[punta]) {
+          throw HttpError.validation('The two ends of a link cannot change: make another link');
+        }
+      }
+
+      // El tipo cerrado del sanitizador no puede comprobarlo --no conoce el
+      // enum--, y esta es la unica escritura de `origin` que no pasa por
+      // `linkSchema`. Un origen que no es ninguno de los dos haria que la fila no
+      // fuera ni manual ni derivable, y que la reconciliacion no la mirara nunca.
+      if (
+        'origin' in destino &&
+        destino['origin'] !== 'manual' &&
+        destino['origin'] !== 'mention'
+      ) {
+        throw HttpError.validation('A link origin is either manual or mention');
       }
     }
 

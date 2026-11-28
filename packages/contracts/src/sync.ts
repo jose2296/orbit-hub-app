@@ -13,6 +13,7 @@ export const syncEntitySchema = z.enum([
   'collection',
   'bookmark',
   'journal_entry',
+  'link',
 ]);
 export type SyncEntity = z.infer<typeof syncEntitySchema>;
 

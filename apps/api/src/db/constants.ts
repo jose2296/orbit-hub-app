@@ -45,6 +45,7 @@ export const SYNC_ENTITIES = [
   'collection',
   'bookmark',
   'journal_entry',
+  'link',
 ] as const;
 export type SyncEntityName = (typeof SYNC_ENTITIES)[number];
 
@@ -234,6 +235,18 @@ export const SYNC_WRITABLE_FIELDS: Record<SyncEntityName, readonly string[]> = {
     'completed',
     'priority',
   ],
+  /**
+   * Las dos puntas y el origen. Nada mas.
+   *
+   * `pairKey`, `workspaceId` y `ownerId` **no** estan en esta lista a proposito,
+   * y son las tres columnas que el servidor deriva: la clave del par sale de
+   * `pairKeyOf`, y la pertenencia sale de las dos puntas --el espacio si las dos
+   * lo tienen y es el mismo, el duenio si alguna es personal--. Un cliente que
+   * pudiera escribir la clave del par podria hacer que el indice unico
+   * protegiese una pareja distinta de la que la fila dice, y el mismo vinculo
+   * entraria dos veces por las dos direcciones.
+   */
+  link: ['fromType', 'fromId', 'toType', 'toId', 'origin'],
 };
 
 export const AUDIT_EVENTS = [

@@ -10,6 +10,7 @@ import {
   dashboardLayouts,
   folders,
   journalEntries,
+  links,
   listItems,
   lists,
   memberships,
@@ -121,7 +122,8 @@ export type SyncEntityTable =
   | typeof dashboardLayouts
   | typeof journalEntries
   | typeof collections
-  | typeof bookmarks;
+  | typeof bookmarks
+  | typeof links;
 
 export interface StoredEntity {
   id: string;
@@ -156,6 +158,8 @@ export class SyncRepository {
         return collections;
       case 'bookmark':
         return bookmarks;
+      case 'link':
+        return links;
       default:
         throw new Error(`Unsupported sync entity: ${entity}`);
     }
@@ -192,6 +196,24 @@ export class SyncRepository {
     const db = await this.db();
     const table = this.table(entity);
     const [row] = await db.select().from(table).where(eq(table.id, entityId)).limit(1);
+    return (row as StoredEntity | undefined) ?? null;
+  }
+
+  /**
+   * La fila de una pareja, **viva o con lapida**.
+   *
+   * `findEntity` no sirve para esto: busca por id, y el mismo par llega con el id
+   * del dispositivo que lo manda, que es distinto en cada uno. La identidad de un
+   * vinculo es la pareja, no la fila.
+   *
+   * Las lapidas se devuelven tambien, y por eso esto no filtra por `deleted_at`:
+   * `links_pair_key_idx` es unico sobre ellas, asi que volver a enlazar un par
+   * borrado no puede insertar, y la unica forma de revivirlo es encontrarlo
+   * primero.
+   */
+  async findLinkByPairKey(pairKey: string): Promise<StoredEntity | null> {
+    const db = await this.db();
+    const [row] = await db.select().from(links).where(eq(links.pairKey, pairKey)).limit(1);
     return (row as StoredEntity | undefined) ?? null;
   }
 
