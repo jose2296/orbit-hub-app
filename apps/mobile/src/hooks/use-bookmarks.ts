@@ -1,4 +1,5 @@
 import type { Bookmark } from "@orbit-hub/contracts";
+import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
@@ -17,6 +18,13 @@ export function withBookmarkDefaults(value: unknown): Bookmark {
   const record = (value ?? {}) as Record<string, unknown>;
   const role = record.role;
   const state = record.extractionState;
+  /*
+    La prioridad se valida con el enum del contrato y no con una lista de valores
+    copiada aqui: una cuarta copia de la escala es una que se puede desincronizar
+    de las otras sin que nada lo cante. `safeParse` de un ausente o de basura
+    falla, y el fallo se lee como "sin prioridad", que es lo que significa.
+  */
+  const priority = prioritySchema.safeParse(record.priority);
 
   return {
     id: typeof record.id === "string" ? record.id : "",
@@ -57,10 +65,7 @@ export function withBookmarkDefaults(value: unknown): Bookmark {
     // prioridad. Se leen asi en vez de `undefined` para que la fila no tenga que
     // preguntar si el campo existe.
     completed: record.completed === true,
-    priority:
-      record.priority === "low" || record.priority === "medium" || record.priority === "high"
-        ? record.priority
-        : "none",
+    priority: priority.success ? priority.data : "none",
     role: role === "owner" || role === "editor" || role === "viewer" ? role : "editor",
     shared: record.shared === true,
     deletedAt: typeof record.deletedAt === "string" ? record.deletedAt : null,

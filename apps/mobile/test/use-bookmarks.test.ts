@@ -119,6 +119,15 @@ describe('withBookmarkDefaults', () => {
   it('etiquetas que no son lista se leen como lista vacia', () => {
     expect(withBookmarkDefaults({ ...BASE, tags: 'cocina' }).tags).toEqual([]);
   });
+
+  it('una prioridad que no esta en la escala se lee como sin prioridad', () => {
+    // `urgent` no es un valor de la escala y un payload viejo no trae el campo:
+    // los dos se leen igual, porque un ausente significa lo mismo que `none`.
+    expect(withBookmarkDefaults({ ...BASE, priority: 'urgent' }).priority).toBe('none');
+    expect(withBookmarkDefaults({ ...BASE, priority: undefined }).priority).toBe('none');
+    // La contraprueba: el fallback no puede comerse un valor que si existe.
+    expect(withBookmarkDefaults({ ...BASE, priority: 'high' }).priority).toBe('high');
+  });
 });
 
 describe('applyBookmarkFilters', () => {
