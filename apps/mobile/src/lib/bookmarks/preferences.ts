@@ -44,7 +44,7 @@ function esDoneFilter(value: string | null): value is BookmarkDoneFilter {
  *
  * La clave vieja era `showDone`, un booleano: `true` —"mostrar hechos"— era ver
  * lo hecho **y lo pendiente**, o sea `all`, y `false` era `pending`. Leerla como
- * `done` escondería los pendientes que esa persona ya estaba viendo.
+ * `done` esconderia los pendientes que esa persona ya estaba viendo.
  */
 export function readDoneFilter(): BookmarkDoneFilter {
   const stored = keyValueStore.get(DONE_FILTER_KEY);

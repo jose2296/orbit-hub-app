@@ -39,10 +39,10 @@ describe('preferencias de bookmarks', () => {
 
   it('migra la clave vieja: showDone true era "todo"', () => {
     /*
-      La clave vieja era un booleano —`Mostrar hechos`— y el trío separa "solo
+      La clave vieja era un booleano —`Mostrar hechos`— y el trio separa "solo
       hechos" de "todo". Un `true` significa que la persona ya habia elegido ver
       lo hecho **y lo pendiente**, que es exactamente `all`; leerlo como `done`
-      escondería los pendientes que antes veia.
+      esconderia los pendientes que antes veia.
     */
     datos.set('bookmarks.showDone', 'true');
     expect(readDoneFilter()).toBe('all');

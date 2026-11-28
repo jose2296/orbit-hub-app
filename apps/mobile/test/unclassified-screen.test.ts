@@ -263,8 +263,13 @@ describe("el inbox pinta lo que le dan", () => {
     // Un menu por fila: si alguna fila rompiera al pintar, el render entero cae
     // y este numero no llega a 50. El `testID` es lo que hace que el conteo sea
     // por fila y no el total de filas pintadas.
-    const menus = html.match(/inbox-menu-huerfano-\d+/g) ?? [];
-    expect(menus).toHaveLength(50);
+    //
+    // Se cuentan ids **distintos** desde que la fila ofrece marcar: el control de
+    // estado usa `${testID}-done`, que comparte el prefijo con la fila, asi que
+    // contar coincidencias daba dos por enlace. Lo que el guard afirma es una
+    // fila por enlace, no un nodo por enlace.
+    const menus = new Set(html.match(/inbox-menu-huerfano-\d+/g) ?? []);
+    expect(menus.size).toBe(50);
   });
 
   it("los grupos llevan el nombre del espacio y el contador su clave", () => {
@@ -308,8 +313,10 @@ describe("el inbox pinta lo que le dan", () => {
     }));
     const html = pintar();
 
-    const menus = html.match(/inbox-menu-huerfano-\d+/g) ?? [];
-    expect(menus).toHaveLength(50);
+    // Ids distintos, por el mismo motivo que el primer conteo: la casilla de
+    // estado comparte el prefijo del `testID` de la fila.
+    const menus = new Set(html.match(/inbox-menu-huerfano-\d+/g) ?? []);
+    expect(menus.size).toBe(50);
     expect(html).toContain("Casa");
     expect(html).toContain("Calle");
   });
