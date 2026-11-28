@@ -107,10 +107,16 @@ rompe una fila en otra pantalla.
 
 ### Inbox y detalle
 
-El inbox (`bookmarks.tsx`) muestra todo y no filtra por defecto: ahí el estado se **dibuja** en la
-fila, no se usa para esconder. El detalle (`/bookmark/[bookmarkId]`) gana el mismo control de
-estado en la cabecera, porque es el momento en que uno termina de leer y quiere marcarlo sin volver
-a la lista.
+El inbox (`bookmarks.tsx`) usa **la misma preferencia** que la colección, no una propia. La primera
+versión de este spec decía que el inbox muestra todo y solo dibuja el estado, y está mal por un
+motivo concreto: el orden por defecto es `updatedAt desc`, marcar un enlace como hecho lo guarda y
+por lo tanto lo manda al tope de la lista, **debajo del dedo que acaba de tocarlo**. Un listado que
+se reordena mientras lo tocás es peor que uno que se vacía: la fila que desaparece se entiende, la
+que salta a otro sitio se toca dos veces. Con la preferencia compartida, marcar hecho saca la fila
+del listado y el selector de la cabecera dice cuántos quedaron ocultos.
+
+El detalle (`/bookmark/[bookmarkId]`) gana el mismo control de estado en la cabecera, porque es el
+momento en que uno termina de leer y quiere marcarlo sin volver a la lista.
 
 ### La fila
 
