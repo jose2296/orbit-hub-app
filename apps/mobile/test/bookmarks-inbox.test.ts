@@ -64,6 +64,34 @@ describe("el inbox es una vista agrupada por espacio", () => {
     expect(pantalla).toContain("inbox-menu-");
   });
 
+  it("una fila del inbox se puede marcar, con la casilla y con el swipe", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD EXISTE
+      ------------------------------------------------------------------
+
+      El inbox es donde viven los enlaces personales —los que no tienen espacio
+      ni coleccion— y era la unica de las tres pantallas que monta `LinkRow` sin
+      pasarle `onToggleDone`. Con esa prop ausente, `LinkRow` no dibuja ni la
+      casilla ni el `leftAction` del swipe: arreglar `puedeEscribir` no cambiaba
+      nada aqui, porque la fila no preguntaba si se podia escribir.
+
+      La guarda es la misma que en la lista y en la coleccion, y por el mismo
+      motivo: un viewer no recibe un control cuya escritura el servidor rechaza
+      al sincronizar. Un enlace sin espacio si, porque solo llega a su dueno y el
+      servidor lo acepta por `assertOwnsUnassigned`.
+    */
+    expect(pantalla).toContain("onToggleDone");
+    expect(pantalla).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
+    expect(pantalla).toContain("toggleBookmarkDone(bookmark)");
+    expect(pantalla).toMatch(
+      /import \{ toggleBookmarkDone \} from "@\/lib\/bookmarks\/actions"/,
+    );
+    expect(pantalla).toMatch(
+      /import \{ puedeEscribir \} from "@\/lib\/bookmarks\/writability"/,
+    );
+  });
+
   it("el vacio tiene copy propio", () => {
     expect(pantalla).toContain("EmptyState");
     expect(pantalla).toContain('t("bookmarks.inbox.empty.title")');

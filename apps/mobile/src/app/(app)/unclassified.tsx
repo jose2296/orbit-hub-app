@@ -15,6 +15,8 @@ import { AppText } from "@/components/ui/text";
 import { useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useSpacesTree } from "@/hooks/use-spaces-tree";
+import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { puedeEscribir } from "@/lib/bookmarks/writability";
 import { pluralKey, useTranslation } from "@/lib/i18n";
 import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
@@ -166,6 +168,22 @@ export default function UnclassifiedScreen() {
                     })
                   }
                   onMenu={() => setMenuAbierto(bookmark)}
+                  /*
+                    Marcar, **tambien aqui**, y con la misma guarda que la lista y
+                    la coleccion. Esta pantalla era la unica de las tres que
+                    montaba la fila sin esta prop, y como `LinkRow` solo dibuja la
+                    casilla y el `leftAction` del swipe cuando la recibe, el
+                    arreglo de `puedeEscribir` no se veia en "sin clasificar" —
+                    justo donde viven los enlaces personales—.
+
+                    La fila no escribe: avisa que se pulso y la pantalla encola.
+                    Un viewer sigue sin recibir el control, porque el servidor
+                    rechazaria su escritura al sincronizar; un enlace sin espacio
+                    si lo recibe, porque solo llega a su dueno.
+                  */
+                  onToggleDone={
+                    puedeEscribir(bookmark) ? () => void toggleBookmarkDone(bookmark) : undefined
+                  }
                 />
               ))}
             </View>
