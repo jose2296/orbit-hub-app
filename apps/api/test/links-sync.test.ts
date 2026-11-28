@@ -130,6 +130,20 @@ async function bookmarkSinEspacio(user: TestUser): Promise<string> {
   ).id;
 }
 
+/** Un enlace dentro de un espacio, que se puede mover despues. */
+async function bookmarkEnEspacio(
+  user: TestUser,
+  workspaceId: string,
+): Promise<{ id: string; version: number }> {
+  return crearAplicado(user, 'bookmark', {
+    workspaceId,
+    url: 'https://example.com/en-espacio',
+    title: 'En el espacio',
+    tags: [],
+    position: 0,
+  });
+}
+
 async function invitar(
   duenio: TestUser,
   workspaceId: string,
@@ -349,6 +363,38 @@ describe('un vinculo se escribe por el push', () => {
     expect(pushResult.error).toMatch(/does not exist/i);
   });
 
+  it('no enlaza una punta que ya tiene lapida', async () => {
+    // Una punta borrada no esta: el pull ya no la trae, y un vinculo que la
+    // apunte es un salto a algo que ninguna pantalla puede abrir. La rama lo
+    // comprueba (`resolverPuntaDeVinculo` mira `deletedAt`), y esto lo fija:
+    // sin el `deletedAt` en la condicion, la fila existiria y el vinculo entraria.
+    const { workspaceId, noteId, actor } = await notaYTarea();
+    const otra = await nota(actor, workspaceId, 'Se borra');
+
+    const borrado = await push(actor, [
+      operation({ entity: 'note', kind: 'delete', entityId: otra, baseVersion: 1 }),
+    ]);
+    expect(borrado.body.data.results[0].status).toBe('applied');
+
+    const pushResult = await enlazar(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'note',
+      toId: otra,
+    });
+
+    expect(pushResult.status).toBe('rejected');
+    expect(pushResult.error).toMatch(/does not exist/i);
+    expect(
+      await filasDelPar({
+        fromType: 'note',
+        fromId: noteId,
+        toType: 'note',
+        toId: otra,
+      }),
+    ).toHaveLength(0);
+  });
+
   it('rechaza el mismo elemento en las dos puntas', async () => {
     // Lo dice `linkSchema` y lo repite el CHECK de la tabla. Aqui se afirma que
     // el camino de escritura pasa por el contrato: sin esa validacion, el
@@ -443,6 +489,10 @@ describe('el vinculo personal', () => {
     });
 
     expect(pushResult.status).toBe('rejected');
+    // El motivo: sin el, este test pasaria tambien si la operacion se rechazara
+    // por cualquier otra cosa --un tipo que no vale, una punta que no existe-- y
+    // dejaria de vigilar la comprobacion del duenio, que es lo unico que mira.
+    expect(pushResult.error).toMatch(/not found/i);
     expect(
       await filasDelPar({
         fromType: 'bookmark',
@@ -473,6 +523,67 @@ describe('el permiso del vinculo', () => {
         fromId: noteId,
         toType: 'list_item',
         toId: itemId,
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('un viewer no puede enlazar su bookmark personal con una nota del espacio', async () => {
+    /*
+      La punta personal no es una puerta.
+
+      El spec lo dice con esas palabras: escribir un vinculo exige poder escribir
+      en **los dos** extremos, y comprobar solo el lado personal dejaba pasar este
+      caso --un viewer que enlaza su bookmark con una nota del espacio-- mientras
+      la misma persona, con las dos puntas del espacio, recibia el 403. La
+      comprobacion del otro extremo es la que hace que el permiso no dependa de de
+      que lado este el bookmark.
+    */
+    const { noteId, actor } = await notaYTarea({ rol: 'viewer' });
+    const mio = await bookmarkSinEspacio(actor);
+
+    const pushResult = await enlazar(actor, {
+      fromType: 'bookmark',
+      fromId: mio,
+      toType: 'note',
+      toId: noteId,
+    });
+
+    expect(pushResult.status).toBe('rejected');
+    expect(pushResult.error).toMatch(/edit access/i);
+    expect(
+      await filasDelPar({
+        fromType: 'bookmark',
+        fromId: mio,
+        toType: 'note',
+        toId: noteId,
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('quien no es miembro del espacio tampoco puede enlazar algo de ahi', async () => {
+    // El otro lado de la misma regla: sin la comprobacion de la punta de espacio,
+    // el id de una nota ajena --que un miembro pudo compartir sin querer, o que
+    // viajo en un pull que ya no le corresponde-- alcanza para colgarla de un
+    // vinculo propio. No es una puerta de lectura, pero tampoco es suya.
+    const { noteId } = await notaYTarea();
+    const ajeno = await createVerifiedUser(api);
+    const suyo = await bookmarkSinEspacio(ajeno);
+
+    const pushResult = await enlazar(ajeno, {
+      fromType: 'bookmark',
+      fromId: suyo,
+      toType: 'note',
+      toId: noteId,
+    });
+
+    expect(pushResult.status).toBe('rejected');
+    expect(pushResult.error).toMatch(/not found/i);
+    expect(
+      await filasDelPar({
+        fromType: 'bookmark',
+        fromId: suyo,
+        toType: 'note',
+        toId: noteId,
       }),
     ).toHaveLength(0);
   });
@@ -531,6 +642,8 @@ describe('el permiso del vinculo', () => {
     ]);
 
     expect(intento.body.data.results[0].status).toBe('rejected');
+    // Y por el motivo correcto: es el 404 del duenio, no otro rechazo de rebote.
+    expect(intento.body.data.results[0].error).toMatch(/not found/i);
     const [fila] = await filasDelPar({
       fromType: 'bookmark',
       fromId: personal,
@@ -695,5 +808,82 @@ describe('la pareja borrada se revive y no se duplica', () => {
     });
     expect(fila?.origin).toBe('mention');
     expect(fila?.deletedAt).toBeNull();
+  });
+
+  it('el revive recalcula la pertenencia y no deja el vinculo en el espacio viejo', async () => {
+    /*
+      El origen se conserva; **la pertenencia no**.
+
+      La secuencia no necesita concurrencia: se enlaza una nota con un bookmark
+      dentro del espacio, se borra el vinculo, y despues el bookmark se mueve a
+      personal. Al volver a enlazar, la pareja es la misma y la fila se revive,
+      pero las puntas ya no estan las dos en el espacio. Si el revive solo
+      escribiera `deleted_at`, la fila se quedaria en el espacio apuntando a un
+      bookmark privado: cada miembro del espacio aprenderia su id y su tipo.
+
+      El origen es de otra pregunta --de donde salio el vinculo-- y por eso sigue
+      intacto; el espacio y el duenio son de esta, y se reescriben con lo que
+      acaban de calcular las reglas 5 y 6.
+    */
+    const { workspaceId, noteId, actor } = await notaYTarea();
+    const bookmark = await bookmarkEnEspacio(actor, workspaceId);
+
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+
+    const [enElEspacio] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+    expect(enElEspacio?.workspaceId).toBe(workspaceId);
+
+    const borrado = await push(actor, [
+      operation({ entity: 'link', kind: 'delete', entityId: enlace.id, baseVersion: enlace.version }),
+    ]);
+    expect(borrado.body.data.results[0].status).toBe('applied');
+
+    // El bookmark se va a personal: `workspaceId: null` es la mudanza a "sin
+    // asignar", y el servidor le pone duenio en la misma escritura.
+    const mudanza = await push(actor, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: bookmark.id,
+        baseVersion: bookmark.version,
+        payload: { workspaceId: null },
+      }),
+    ]);
+    expect(mudanza.body.data.results[0].status).toBe('applied');
+
+    const revival = await enlazar(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+    expect(revival.status).toBe('applied');
+
+    const [revivida] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+    expect(revivida?.id).toBe(enlace.id);
+    expect(revivida?.deletedAt).toBeNull();
+    // Personal: sin espacio y con duenio, que es lo que el CHECK de la tabla
+    // exige y lo que hace que la fila no salga del duenio en el pull.
+    expect(revivida?.workspaceId).toBeNull();
+    expect(revivida?.ownerId).toBe(actor.userId);
+    // Y ya no aparece entre los vinculos vivos del espacio.
+    expect(
+      (await linksVivosDelEspacio(workspaceId)).filter((fila) => fila.id === enlace.id),
+    ).toHaveLength(0);
   });
 });

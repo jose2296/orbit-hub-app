@@ -1475,7 +1475,9 @@ export class SyncService {
           // primera, porque un vinculo de dos bookmarks personales tiene dos, y
           // con una sola comprobacion el segundo entra sin que nadie lo mire. La
           // pertenencia manda sobre el espacio de la otra punta, porque al reves
-          // medio vinculo seria visible para gente que no puede ver el bookmark.
+          // medio vinculo seria visible para gente que no puede ver el bookmark;
+          // y ser personal no exime de poder escribir en la punta que si tiene
+          // espacio, que se comprueba unas lineas mas abajo.
           let workspaceDelVinculo: string | null = null;
           let duenioDelVinculo: string | null = null;
 
@@ -1485,6 +1487,24 @@ export class SyncService {
             for (const punta of personales) {
               this.assertOwnsUnassigned(punta.row, userId, 'Bookmark');
             }
+
+            /*
+              Y **la otra punta tambien**, cuando tiene espacio.
+
+              El spec es explicito: escribir un vinculo exige poder escribir en
+              los dos extremos. Sin esta comprobacion la punta personal era una
+              puerta: un viewer del espacio enlazaba su bookmark con una nota del
+              espacio --mientras la misma persona, con las dos puntas del espacio,
+              recibia el 403-- y quien no era miembro alcanzaba con conocer un id.
+              No da lectura, pero deja una fila que apunta a algo que esa persona
+              no puede tocar, y el grafo se dibuja desde los dos lados.
+            */
+            for (const punta of [desde, hasta]) {
+              if (punta.workspaceId !== null) {
+                await this.assertCanWrite(punta.workspaceId, userId);
+              }
+            }
+
             duenioDelVinculo = userId;
           } else {
             // **Regla 6.** Las dos en el mismo espacio: el permiso es la
@@ -1532,12 +1552,21 @@ export class SyncService {
               un acto de alguien y no se reconstruye de nada. Si el revive pisara
               `manual` con `mention`, la reconciliacion borraria un vinculo que
               una persona hizo a mano, que es exactamente lo que el origen existe
-              para distinguir. Por el mismo motivo tampoco se reescriben la
-              pertenencia: la pareja es la misma pareja, y el espacio y el duenio
-              salen de ella.
+              para distinguir. El origen responde "de donde salio esto" y no
+              cambia.
+
+              **La pertenencia, en cambio, se recalcula.** Responde "donde vive
+              hoy", y las puntas pueden haberse mudado entre el borrado y el
+              revive: un bookmark que era del espacio y se movio a personal deja
+              el vinculo revivido en el espacio, apuntando a algo privado y
+              visible para todos sus miembros --cada uno aprende su id y su tipo--.
+              Se escriben los valores que acaban de calcular las reglas 5 y 6, que
+              son exactamente los que escribiria el insert de mas abajo.
             */
             const row = await syncRepository.updateEntity('link', yaExiste.id, {
               deletedAt: null,
+              workspaceId: workspaceDelVinculo,
+              ownerId: duenioDelVinculo,
             });
             return { status: 'applied', version: row.version };
           }
