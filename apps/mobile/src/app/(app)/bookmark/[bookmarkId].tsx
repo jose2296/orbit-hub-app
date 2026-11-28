@@ -13,6 +13,7 @@ import { Screen } from "@/components/ui/screen";
 import { AppText } from "@/components/ui/text";
 import { useBookmark } from "@/hooks/use-bookmarks";
 import { fetchBookmarkDocument, triggerExtract } from "@/lib/api/bookmarks";
+import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
 import { useTranslation } from "@/lib/i18n";
 import { useTheme } from "@/theme";
 
@@ -114,23 +115,68 @@ export default function BookmarkReaderScreen() {
     triggerExtract(bookmark.id);
   }, [bookmark]);
 
+  /*
+    La cabecera del lector: abrir el original y marcar como leido.
+
+    ------------------------------------------------------------------
+    POR QUE EL ORDEN ES ESE
+    ------------------------------------------------------------------
+
+    El toque que ya existia —abrir el original— **conserva su sitio**, pegado al
+    borde derecho: lo que se mueve deja de encontrarse. El control nuevo entra a la
+    izquierda porque es el secundario de la pantalla, y un dedo que ya sabia donde
+    estaba el otro no tiene que reaprenderlo.
+
+    ------------------------------------------------------------------
+    Y POR QUE EL VERBO SE INVIERTE
+    ------------------------------------------------------------------
+
+    Porque es una casilla, la misma que marca y desmarca: una etiqueta fija diria
+    "marcar como leido" sobre un enlace que ya esta leido, y el lector de pantalla
+    anunciaria la accion contraria a la que va a hacer. Los dos verbos ya existen
+    en el diccionario y son los mismos que nombran la casilla de la fila.
+
+    Y sin destino seguro el boton del original no se pinta —un `javascript:` en la
+    cabecera es el mismo riesgo que en el cuerpo—, pero el de marcar si: leer no
+    necesita que la URL se pueda abrir.
+  */
   const accionCabecera = useCallback(
     () =>
-      // Sin destino seguro no hay boton: un `javascript:` en la cabecera es
-      // el mismo riesgo que en el cuerpo, y se oculta igual.
-      destinoSeguro ? (
-        <Pressable
-          testID="bookmark-open-original"
-          accessibilityRole="button"
-          accessibilityLabel={t("bookmarks.reader.openOriginal")}
-          hitSlop={8}
-          onPress={abrirOriginal}
-          style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+      bookmark ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: theme.spacing.xs,
+          }}
         >
-          <Ionicons name="open-outline" size={24} color={theme.colors.text} />
-        </Pressable>
+          <Button
+            testID="bookmark-done-button"
+            label={t(bookmark.completed ? "bookmarks.markNotDone" : "bookmarks.markDone")}
+            variant="ghost"
+            size="sm"
+            icon={bookmark.completed ? "checkmark-circle" : "ellipse-outline"}
+            iconOnly
+            fullWidth={false}
+            onPress={() => void toggleBookmarkDone(bookmark)}
+          />
+          {destinoSeguro ? (
+            <Pressable
+              testID="bookmark-open-original"
+              accessibilityRole="button"
+              accessibilityLabel={t("bookmarks.reader.openOriginal")}
+              hitSlop={8}
+              onPress={abrirOriginal}
+              style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="open-outline" size={24} color={theme.colors.text} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null,
-    [abrirOriginal, destinoSeguro, t, theme.colors.text],
+    // Todo lo que este bloque pinta va en la lista: `bookmark` decide el icono y
+    // el verbo, y `theme` y `t` los escriben.
+    [abrirOriginal, bookmark, destinoSeguro, t, theme],
   );
   useHeaderAction(accionCabecera, [accionCabecera]);
 

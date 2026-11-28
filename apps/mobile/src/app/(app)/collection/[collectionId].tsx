@@ -4,6 +4,10 @@ import { View } from "react-native";
 
 import type { Bookmark, Collection } from "@orbit-hub/contracts";
 
+import {
+  BookmarkFilterButton,
+  BookmarkViewSheet,
+} from "@/components/bookmarks/bookmark-view-sheet";
 import { LinkRow } from "@/components/bookmarks/link-row";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import {
@@ -15,8 +19,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useHeaderAction } from "@/components/ui/header-action";
 import { ReorderSheet } from "@/components/ui/reorder-sheet";
 import { Screen } from "@/components/ui/screen";
-import { Sheet, SheetOptions } from "@/components/ui/sheet";
-import { AppText } from "@/components/ui/text";
 import { useBookmarkView } from "@/hooks/use-bookmark-view";
 import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useCollections } from "@/hooks/use-collections";
@@ -27,7 +29,7 @@ import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
 import type { ContentRow } from "@/lib/content-order";
 import { toRow } from "@/lib/content-order";
 import { saveContentOrder } from "@/lib/content-order-save";
-import { pluralKey, useTranslation } from "@/lib/i18n";
+import { useTranslation } from "@/lib/i18n";
 import { handlersDeBookmark, menuCtxDeBookmark, tituloDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 
@@ -226,6 +228,10 @@ export default function CollectionScreen() {
     `Button` usa la misma frase como texto y como nombre accesible, asi que el
     contador tambien se oye; no hay una version muda para quien no mira el dibujo.
 
+    Y el embudo y la hoja que abre son **el mismo par que el del inbox**, en
+    `components/bookmarks/bookmark-view-sheet`: dos copias de "que se ve y en que
+    orden" son dos listas de opciones que pueden diferir sin que nada falle.
+
     ------------------------------------------------------------------
     Y POR QUE LAS DEPENDENCIAS TIENEN CUATRO COSAS
     ------------------------------------------------------------------
@@ -238,11 +244,6 @@ export default function CollectionScreen() {
     Y el reordenar **no** es un tercer icono: vive dentro de la hoja, donde hay
     sitio para nombrarlo.
   */
-  const etiquetaDelFiltro =
-    !showDone && ocultos > 0
-      ? t(pluralKey("bookmarks.filtersHidden", ocultos), { count: ocultos })
-      : t("bookmarks.filters");
-
   useHeaderAction(
     () =>
       coleccion ? (
@@ -253,13 +254,10 @@ export default function CollectionScreen() {
             gap: theme.spacing.xs,
           }}
         >
-          <Button
+          <BookmarkFilterButton
             testID="collection-filter-button"
-            label={etiquetaDelFiltro}
-            variant="ghost"
-            size="sm"
-            icon="funnel-outline"
-            fullWidth={false}
+            showDone={showDone}
+            hiddenDone={ocultos}
             onPress={() => setFiltrosAbiertos(true)}
           />
           <Button
@@ -466,84 +464,29 @@ export default function CollectionScreen() {
         ------------------------------------------------------------------
 
         El embudo abre las dos preguntas de la vista y las deja juntas: que se ve
-        —"Mostrar hechos", con cuantos estan ocultos— y en que orden. El criterio de
-        orden va en el encabezado de una seccion y no como un tercer modo de un
-        boton de la cabecera: tres criterios en un icono no caben, y el orden es una
-        eleccion, no un estado que se alterna.
+        —"Mostrar hechos", con cuantos estan ocultos— y en que orden. La hoja es la
+        misma del inbox; aca se le suma "Reordenar", que el inbox no ofrece porque el
+        orden a mano es una propiedad de esta coleccion y no de una lista que cruza
+        espacios.
 
-        Y "Reordenar" vive aca y no en la cabecera por lo que dice el spec: ya hay un
-        boton de tres puntitos arriba, y dos iconos sin texto en una cabecera de
-        movil son dos iconos que nadie distingue. Aca tiene nombre.
+        Y "Reordenar" vive aca y no en la cabecera: la cabecera de esta pantalla ya
+        lleva el embudo de la vista y el menu de la coleccion, y una tercera entrada
+        sin sitio no se distingue de las otras dos. Aca tiene nombre y una linea que
+        dice que se arrastra.
       */}
-      <Sheet
+      <BookmarkViewSheet
         visible={filtrosAbiertos}
         onClose={() => setFiltrosAbiertos(false)}
-        title={t("bookmarks.filters")}
-      >
-        <SheetOptions
-          options={[
-            {
-              key: "hechos",
-              label: t("bookmarks.showDone"),
-              icon: "eye-outline",
-              selected: showDone,
-              description:
-                !showDone && ocultos > 0
-                  ? t(pluralKey("bookmarks.hiddenDone", ocultos), { count: ocultos })
-                  : undefined,
-              onPress: () => setShowDone(!showDone),
-            },
-          ]}
-        />
-
-        <View style={{ marginTop: theme.spacing.md, gap: theme.spacing.xs }}>
-          <AppText variant="caption" tone="subtle">
-            {t("content.sort.title")}
-          </AppText>
-          <SheetOptions
-            options={[
-              {
-                key: "recent",
-                label: t("order.updated_desc"),
-                selected: sort === "recent",
-                onPress: () => setSort("recent"),
-              },
-              {
-                key: "manual",
-                label: t("order.manual"),
-                selected: sort === "manual",
-                onPress: () => setSort("manual"),
-              },
-              {
-                key: "priority",
-                label: t("order.priority"),
-                selected: sort === "priority",
-                onPress: () => setSort("priority"),
-              },
-            ]}
-          />
-        </View>
-
-        <View style={{ marginTop: theme.spacing.md, gap: theme.spacing.xs }}>
-          <AppText variant="caption" tone="subtle">
-            {t("order.manual")}
-          </AppText>
-          <SheetOptions
-            options={[
-              {
-                key: "reordenar",
-                label: t("order.reorder"),
-                description: t("order.reorderHint"),
-                icon: "reorder-two-outline",
-                onPress: () => {
-                  setFiltrosAbiertos(false);
-                  setReordenAbierto(true);
-                },
-              },
-            ]}
-          />
-        </View>
-      </Sheet>
+        showDone={showDone}
+        setShowDone={setShowDone}
+        sort={sort}
+        setSort={setSort}
+        hiddenDone={ocultos}
+        onReorder={() => {
+          setFiltrosAbiertos(false);
+          setReordenAbierto(true);
+        }}
+      />
 
       {/*
         El orden a mano, en su hoja con un asa por fila, y **sobre toda la

@@ -7,10 +7,17 @@ import type { Bookmark } from "@orbit-hub/contracts";
 // `document-view.test.ts`. El `View`/`Text`/`Image`/`Pressable` falsos pintan
 // `div`/`span`/`img`/`button`, que es lo justo para afirmar que rama sale y
 // que botones hay, sin fingir que esto es un movil.
-const { botones, disparo, estado } = vi.hoisted(() => ({
+const { botones, disparo, alternar, estado } = vi.hoisted(() => ({
   botones: new Map<string, { onPress?: () => void; label?: string }>(),
   disparo: vi.fn(),
-  estado: { bookmark: null as Bookmark | null, isLoading: true },
+  alternar: vi.fn(),
+  estado: {
+    bookmark: null as Bookmark | null,
+    isLoading: true,
+    // Lo que la pantalla publica en la cabecera. El hook real la pinta; aca se
+    // guarda la funcion para poder dibujarla y pulsarla sin un movil.
+    accion: null as null | (() => unknown),
+  },
 }));
 
 vi.mock("react-native", async () => {
@@ -69,8 +76,17 @@ vi.mock("@/lib/api/bookmarks", () => ({
   triggerExtract: (...args: unknown[]) => disparo(...args),
 }));
 
+// Marcar escribe en la cache, que es `expo-sqlite` y no existe en Node: mismo
+// apunte que `bookmark-menu.test.ts`. Lo que importa es **cuando** se llama y con
+// que fila, que es lo que la cabecera decide.
+vi.mock("@/lib/bookmarks/actions", () => ({
+  toggleBookmarkDone: (...args: unknown[]) => alternar(...args),
+}));
+
 vi.mock("@/components/ui/header-action", () => ({
-  useHeaderAction: () => {},
+  useHeaderAction: (render: (() => unknown) | null) => {
+    estado.accion = render;
+  },
 }));
 
 vi.mock("@/components/ui/screen", async () => {
@@ -92,7 +108,8 @@ vi.mock("@/components/ui/button", async () => {
   };
 });
 
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
+import type { ReactNode } from "react";
 
 // @ts-expect-error: el modulo existe pero el repo no trae sus tipos.
 import { renderToStaticMarkup } from "react-dom/server";
@@ -145,11 +162,28 @@ function pintar(): string {
   return renderToStaticMarkup(createElement(BookmarkReaderScreen));
 }
 
+/**
+ * Lo que la pantalla publica en la cabecera, dibujado aparte.
+ *
+ * El hook real pinta ese bloque dentro de la barra de la pila, que aca no existe;
+ * asi que el mock guarda la funcion y el test la dibuja sola, con los mismos
+ * dobles de `Button` y `Pressable`. Es la unica forma de pulsar el boton de la
+ * cabecera sin montar un movil.
+ */
+function pintarCabecera(): string {
+  pintar();
+  const accion = estado.accion;
+  if (!accion) return "";
+  return renderToStaticMarkup(createElement(Fragment, null, accion() as ReactNode));
+}
+
 beforeEach(() => {
   botones.clear();
   disparo.mockReset();
+  alternar.mockReset();
   estado.bookmark = null;
   estado.isLoading = true;
+  estado.accion = null;
 });
 
 describe("ramaLector, con filas fabricadas", () => {
@@ -270,6 +304,79 @@ describe("la pantalla pinta cada rama", () => {
     // El servidor hace no-op si ya esta `ready`: reintentar es siempre seguro.
     expect(disparo).toHaveBeenCalledTimes(1);
     expect(disparo).toHaveBeenCalledWith("b1");
+  });
+});
+
+describe("la cabecera del lector marca el enlace", () => {
+  /*
+    El control de estado vive en la cabecera, al lado de "abrir original", y no en
+    el cuerpo: la lectura no depende de la rama —se puede marcar en pendiente, en
+    metadata y en fallida— y un boton por rama seria el mismo boton escrito cuatro
+    veces.
+  */
+
+  it("sin fila no hay boton: no hay nada que marcar", () => {
+    expect(pintarCabecera()).toBe("");
+  });
+
+  it("con fila, marca y conserva el original a la derecha", () => {
+    estado.bookmark = { ...BASE, extractionState: "ready" };
+    estado.isLoading = false;
+
+    const html = pintarCabecera();
+
+    expect(html).toContain("bookmark-done-button");
+    expect(botones.get("bookmark-done-button")?.label).toBe("bookmarks.markDone");
+    // El de siempre sigue: marcar no reemplaza al original. Se lee en el dibujo y
+    // no en `botones`: el original es un `Pressable` y no un `Button`.
+    expect(html).toContain("bookmark-open-original");
+
+    botones.get("bookmark-done-button")?.onPress?.();
+
+    // La fila entera y no su id: es lo que necesita `toggleBookmarkDone`, que lee
+    // el `completed` de lo que se esta mirando.
+    expect(alternar).toHaveBeenCalledTimes(1);
+    expect(alternar).toHaveBeenCalledWith(estado.bookmark);
+  });
+
+  it("si ya esta leido, el verbo y el glifo se invierten", () => {
+    estado.bookmark = { ...BASE, completed: true };
+    estado.isLoading = false;
+
+    pintarCabecera();
+
+    // Un verbo fijo diria "marcar" sobre lo que va a desmarcar.
+    expect(botones.get("bookmark-done-button")?.label).toBe("bookmarks.markNotDone");
+  });
+
+  it("sin destino seguro se cae el original, no el de marcar", () => {
+    estado.bookmark = { ...BASE, url: "javascript:alert(1)" };
+    estado.isLoading = false;
+
+    const html = pintarCabecera();
+
+    expect(html).not.toContain("bookmark-open-original");
+    expect(html).toContain("bookmark-done-button");
+  });
+
+  it("el glifo es el mismo par que el de la fila", async () => {
+    // `Button` es un doble que no dibuja iconos, asi que el par se afirma en el
+    // fuente: es la decision de que dibujo nombra cada estado, y si difiere del de
+    // `link-row.tsx` el control de la cabecera y el de la fila dicen cosas distintas.
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const fuente = readFileSync(
+      join(process.cwd(), "src", "app", "(app)", "bookmark", "[bookmarkId].tsx"),
+      "utf8",
+    );
+    const fila = readFileSync(
+      join(process.cwd(), "src", "components", "bookmarks", "link-row.tsx"),
+      "utf8",
+    );
+    const par = /bookmark\.completed \? "checkmark-circle" : "ellipse-outline"/;
+
+    expect(fuente).toMatch(par);
+    expect(fila).toMatch(par);
   });
 });
 

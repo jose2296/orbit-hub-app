@@ -51,6 +51,15 @@ const LISTA = "src/app/(app)/bookmarks.tsx";
 /** Donde vive la normalizacion de una coleccion, y la unica que la aplica. */
 const COLECCION_LIB = "src/components/menus/coleccion.ts";
 
+/**
+ * El control de la vista de enlaces —el embudo de la cabecera y la hoja que abre,
+ * con su contador—, que la coleccion comparte con el inbox.
+ *
+ * Se nombra aca porque el guard del contador tiene que mirar **donde esta** la
+ * frase: desde la tarea 6 no se escribe en la pantalla.
+ */
+const CONTROL_DE_LA_VISTA = "src/components/bookmarks/bookmark-view-sheet.tsx";
+
 /** La cabecera de la pila, que declara las pantallas con nombre de datos. */
 const LAYOUT = "src/app/(app)/_layout.tsx";
 
@@ -221,13 +230,20 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
       La etiqueta sale de una clave plural y viaja con el nombre accesible, porque
       `Button` usa la misma frase para las dos cosas: no hay una version muda del
       contador para quien no ve el dibujo.
-    */
-    const fuente = codigo();
 
-    expect(fuente).toMatch(/pluralKey\("bookmarks\.filtersHidden", ocultos\)/);
+      Y desde la tarea 6 las dos frases viven en el **control compartido con el
+      inbox** (`bookmark-view-sheet.tsx`): el boton y la hoja que abre son un solo
+      par, y tenerlos en dos archivos era tener dos formas de decir el numero. La
+      pantalla queda con el cableado —de donde sale `ocultos`—, que es lo suyo.
+    */
+    const control = sinComentarios(src(CONTROL_DE_LA_VISTA));
+
+    expect(codigo()).toContain("<BookmarkFilterButton");
+    expect(codigo()).toContain("<BookmarkViewSheet");
+    expect(control).toMatch(/pluralKey\("bookmarks\.filtersHidden", ocultos\)/);
     // Y la hoja conserva el suyo, con las palabras enteras: es la que explica que
     // se esta escondiendo y donde se enciende.
-    expect(fuente).toMatch(/pluralKey\("bookmarks\.hiddenDone", ocultos\)/);
+    expect(control).toMatch(/pluralKey\("bookmarks\.hiddenDone", hiddenDone\)/);
   });
 
   it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
