@@ -200,6 +200,12 @@ describe('estado y orden', () => {
     expect(applyBookmarkFilters([hecho, pendiente], { completed: false })).toEqual([pendiente]);
   });
 
+  it('pide solo los hechos y deja afuera los pendientes', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], { completed: true }).map((b) => b.id)).toEqual([
+      'hecho',
+    ]);
+  });
+
   it('sin opinion sobre el estado devuelve los dos', () => {
     expect(applyBookmarkFilters([hecho, pendiente], {}).map((b) => b.id)).toEqual([
       'hecho',
@@ -208,16 +214,40 @@ describe('estado y orden', () => {
   });
 
   it('ordena por prioridad y desempata por lo ultimo guardado', () => {
-    const empate: Bookmark = { ...BASE, id: 'empate', priority: 'high' as const };
+    // `empate` tiene la misma prioridad que `hecho` y se guardo despues: si el
+    // desempate se invierte o desaparece, el orden exacto deja de coincidir.
+    const empate: Bookmark = {
+      ...BASE,
+      id: 'empate',
+      priority: 'high',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    };
     const orden = sortBookmarks([pendiente, hecho, empate], 'priority').map((b) => b.id);
-    expect(orden.slice(0, 2).sort()).toEqual(['empate', 'hecho']);
-    expect(orden[2]).toBe('pendiente');
+    expect(orden).toEqual(['empate', 'hecho', 'pendiente']);
   });
 
   it('el criterio manual respeta position', () => {
     const a: Bookmark = { ...BASE, id: 'a', position: 5 };
     const b: Bookmark = { ...BASE, id: 'b', position: 1 };
     expect(sortBookmarks([a, b], 'manual').map((x) => x.id)).toEqual(['b', 'a']);
+  });
+
+  it('a igual position manda lo ultimo guardado', () => {
+    // Sin esto el desempate de `manual` nunca se ejecuta: el test de arriba
+    // usa posiciones distintas y no llega a el.
+    const viejo: Bookmark = {
+      ...BASE,
+      id: 'viejo',
+      position: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const nuevo: Bookmark = {
+      ...BASE,
+      id: 'nuevo',
+      position: 1,
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    };
+    expect(sortBookmarks([viejo, nuevo], 'manual').map((x) => x.id)).toEqual(['nuevo', 'viejo']);
   });
 
   it('un payload viejo sin los campos nuevos se lee pendiente y sin prioridad', () => {

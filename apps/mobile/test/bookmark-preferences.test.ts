@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * El almacen de clave-valor va simulado, igual que en `session-cleanup.test.ts`
@@ -21,11 +21,40 @@ vi.mock('../src/lib/storage/key-value', () => ({
 import {
   readShowDonePreference,
   readSortPreference,
+  saveShowDonePreference,
+  saveSortPreference,
 } from '../src/lib/bookmarks/preferences';
+
+beforeEach(() => {
+  // Cada test arranca con el almacen vacio: sin esto el segundo hereda lo que
+  // guardo el primero y deja de probar el default.
+  datos.clear();
+});
 
 describe('preferencias de bookmarks', () => {
   it('sin nada guardado arranca con los hechos ocultos y orden reciente', () => {
     expect(readShowDonePreference()).toBe(false);
+    expect(readSortPreference()).toBe('recent');
+  });
+
+  it('lo guardado se lee de vuelta', () => {
+    saveShowDonePreference(true);
+    expect(readShowDonePreference()).toBe(true);
+
+    saveShowDonePreference(false);
+    expect(readShowDonePreference()).toBe(false);
+
+    saveSortPreference('manual');
+    expect(readSortPreference()).toBe('manual');
+
+    saveSortPreference('priority');
+    expect(readSortPreference()).toBe('priority');
+  });
+
+  it('un orden guardado que no esta en la escala se lee como reciente', () => {
+    // Una preferencia vieja o corrupta es una preferencia que se puede ignorar,
+    // no una lista que no se puede dibujar.
+    datos.set('bookmarks.sort', 'urgent');
     expect(readSortPreference()).toBe('recent');
   });
 });
