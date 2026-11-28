@@ -1524,11 +1524,20 @@ export class SyncService {
             dos:
 
             - existe y esta viva: la operacion se responde con su version y no se
-              escribe nada. Un bump le diria a cada dispositivo que el vinculo
-              cambio cuando es el mismo.
+              escribe nada --salvo que la pertenencia haya cambiado, que se
+              reescribe--. Un bump porque si le diria a cada dispositivo que el
+              vinculo cambio cuando es el mismo.
             - existe con lapida: se revive. **Insertar no es una opcion**,
               `links_pair_key_idx` es unico sobre las lapidas tambien.
             - no existe: se inserta.
+
+            La pertenencia --`workspaceId` y `ownerId`-- no la decide la fila,
+            la deciden las puntas, y se reescribe en los dos finales que escriben:
+            la fila revivida y la que ya estaba viva. Una punta que se muda deja
+            la fila en el espacio viejo apuntando a algo que sus miembros ya no
+            pueden ver, y en el peor caso les enseña el id y el tipo de algo
+            privado. El `origin`, en cambio, no se toca nunca: es procedencia, no
+            pertenencia.
           */
           const pairKey = pairKeyOf(
             enlace.fromType,
@@ -1539,32 +1548,49 @@ export class SyncService {
           const yaExiste = await syncRepository.findLinkByPairKey(pairKey);
 
           if (yaExiste) {
-            if (!yaExiste['deletedAt']) {
-              return { status: 'applied', version: yaExiste.version };
+            const espacioActual = (yaExiste['workspaceId'] as string | null) ?? null;
+            const duenioActual = (yaExiste['ownerId'] as string | null) ?? null;
+            const mismaPertenencia =
+              espacioActual === workspaceDelVinculo && duenioActual === duenioDelVinculo;
+
+            if (yaExiste['deletedAt']) {
+              /*
+                El revive conserva el origen que la fila ya tenia, y no toma el
+                de la operacion.
+
+                `mention` es lo unico que la reconciliacion de la etapa 2 puede
+                borrar, porque se puede volver a derivar del documento; `manual`
+                es un acto de alguien y no se reconstruye de nada. Si el revive
+                pisara `manual` con `mention`, la reconciliacion borraria un
+                vinculo que una persona hizo a mano, que es exactamente lo que el
+                origen existe para distinguir. El origen responde "de donde salio
+                esto" y no cambia; la pertenencia responde "donde vive hoy" y se
+                escribe, que es lo que el comentario de arriba explica.
+              */
+              const row = await syncRepository.updateEntity('link', yaExiste.id, {
+                deletedAt: null,
+                workspaceId: workspaceDelVinculo,
+                ownerId: duenioDelVinculo,
+              });
+              return { status: 'applied', version: row.version };
             }
 
             /*
-              El revive conserva el origen que la fila ya tenia, y no toma el de
-              la operacion.
+              Una pareja que nunca se borro tambien puede haber cambiado de
+              pertenencia: reenlazar es la operacion normal --el chip de una nota,
+              el boton del panel--, y una punta se puede haber mudado desde que se
+              enlazo.
 
-              `mention` es lo unico que la reconciliacion de la etapa 2 puede
-              borrar, porque se puede volver a derivar del documento; `manual` es
-              un acto de alguien y no se reconstruye de nada. Si el revive pisara
-              `manual` con `mention`, la reconciliacion borraria un vinculo que
-              una persona hizo a mano, que es exactamente lo que el origen existe
-              para distinguir. El origen responde "de donde salio esto" y no
-              cambia.
-
-              **La pertenencia, en cambio, se recalcula.** Responde "donde vive
-              hoy", y las puntas pueden haberse mudado entre el borrado y el
-              revive: un bookmark que era del espacio y se movio a personal deja
-              el vinculo revivido en el espacio, apuntando a algo privado y
-              visible para todos sus miembros --cada uno aprende su id y su tipo--.
-              Se escriben los valores que acaban de calcular las reglas 5 y 6, que
-              son exactamente los que escribiria el insert de mas abajo.
+              Solo se escribe cuando las dos columnas no coinciden. Cuando
+              coinciden, la respuesta es la de siempre: `applied` con la version
+              de la fila y sin escribir, porque reenlazar lo mismo no puede
+              contarles a todos los dispositivos que el vinculo cambio.
             */
+            if (mismaPertenencia) {
+              return { status: 'applied', version: yaExiste.version };
+            }
+
             const row = await syncRepository.updateEntity('link', yaExiste.id, {
-              deletedAt: null,
               workspaceId: workspaceDelVinculo,
               ownerId: duenioDelVinculo,
             });

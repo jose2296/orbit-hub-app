@@ -887,3 +887,83 @@ describe('la pareja borrada se revive y no se duplica', () => {
     ).toHaveLength(0);
   });
 });
+
+describe('la pertenencia del vinculo sigue a la de sus puntas', () => {
+  it('si una punta se muda, el par ya enlazado se reescribe y sale del espacio viejo', async () => {
+    /*
+      El mismo defecto del revive, en el camino mas comun: la fila que nunca se
+      borro.
+
+      Reenlazar un par que ya esta vivo es la operacion normal --el chip de una
+      nota, el boton del panel--, y hoy se responde `applied` sin escribir nada
+      porque "el vinculo ya esta". Pero la pertenencia no la decide la fila: la
+      deciden las puntas, y una punta se puede haber mudado desde que se enlazo.
+      Si el bookmark se fue a personal y la fila sigue en el espacio, el vinculo
+      sigue visible para gente que ya no puede ver las dos puntas, y cada uno
+      aprende el id y el tipo del bookmark privado.
+
+      La pertenencia nueva ya esta calculada unas lineas arriba; el arreglo es
+      escribirla cuando no coincide, y no cuando coincide --que es lo que el
+      no-op protege: reenlazar lo mismo no puede decirle a cada dispositivo que
+      el vinculo cambio--.
+    */
+    const { workspaceId, noteId, actor } = await notaYTarea();
+    const bookmark = await bookmarkEnEspacio(actor, workspaceId);
+
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+
+    const [enElEspacio] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+    expect(enElEspacio?.workspaceId).toBe(workspaceId);
+    expect(enElEspacio?.ownerId).toBeNull();
+
+    // La punta se muda a personal: `workspaceId: null` es la mudanza a "sin
+    // asignar", y el servidor le pone duenio en la misma escritura.
+    const mudanza = await push(actor, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: bookmark.id,
+        baseVersion: bookmark.version,
+        payload: { workspaceId: null },
+      }),
+    ]);
+    expect(mudanza.body.data.results[0].status).toBe('applied');
+
+    // Y se vuelve a enlazar el mismo par, en la otra direccion: la fila existe y
+    // esta viva.
+    const segunda = await enlazar(actor, {
+      fromType: 'bookmark',
+      fromId: bookmark.id,
+      toType: 'note',
+      toId: noteId,
+    });
+    expect(segunda.status).toBe('applied');
+
+    const [fila] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'bookmark',
+      toId: bookmark.id,
+    });
+    // La misma fila, con la pertenencia nueva.
+    expect(fila?.id).toBe(enlace.id);
+    expect(fila?.workspaceId).toBeNull();
+    expect(fila?.ownerId).toBe(actor.userId);
+    // Y con la version sumada: el cambio tiene que llegar a los demas
+    // dispositivos, o siguen creyendo que el vinculo vive en el espacio.
+    expect(fila?.version).toBe(2);
+    expect(
+      (await linksVivosDelEspacio(workspaceId)).filter((vivo) => vivo.id === enlace.id),
+    ).toHaveLength(0);
+  });
+});
