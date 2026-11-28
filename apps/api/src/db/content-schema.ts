@@ -14,7 +14,14 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 
-import type { BoardStates, IconRef, Priority, TagColors } from '@orbit-hub/contracts';
+import type {
+  BoardStates,
+  IconRef,
+  LinkOrigin,
+  LinkType,
+  Priority,
+  TagColors,
+} from '@orbit-hub/contracts';
 
 import { users } from './auth-schema';
 import type {
@@ -587,6 +594,78 @@ export const bookmarksRelations = relations(bookmarks, ({ one }) => ({
 }));
 
 export type BookmarkRow = typeof bookmarks.$inferSelect;
+
+/**
+ * Un vinculo entre dos cosas que la app sabe abrir.
+ *
+ * Un vinculo vive en un espacio o es solo de quien lo creo. Las dos columnas de
+ * pertenencia son nullables por separado y `links_owner_or_workspace` impide que
+ * falten las dos: es la unica forma de que una fila no le pertenezca a nadie y
+ * ninguna consulta de acceso la devuelva.
+ *
+ * `pair_key` es la pareja canonica —los dos extremos ordenados por unidades de
+ * codigo— y su indice unico es lo que hace que A->B y B->A sean el mismo vinculo
+ * y no dos. La clave se deriva con `pairKeyOf` en el contrato, y no se puede
+ * reemplazar por `localeCompare` sin que el orden cambie con la version de ICU
+ * de cada telefono. Ver `packages/contracts/src/links.ts`.
+ *
+ * `from_type`/`to_type` van en `varchar(16)` porque el tipo mas largo del
+ * contrato es `list_item` (9), y `origin` en `varchar(8)` por el mismo motivo: un
+ * contrato mas ancho que su columna falla en el INSERT y no en el contrato.
+ *
+ * Los ids de las puntas no llevan clave foranea porque son polimorficos: una
+ * columna que puede apuntar a siete tablas no puede declarar siete FK. La
+ * integridad la comprueba quien escribe la fila.
+ */
+export const links = pgTable(
+  'links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Nullable: un vinculo puede no estar en ningun espacio y ser solo de su dueno. */
+    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Solo se rellena cuando no hay espacio: de quien es un vinculo sin asignar. */
+    ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    fromType: varchar('from_type', { length: 16 }).$type<LinkType>().notNull(),
+    fromId: uuid('from_id').notNull(),
+    toType: varchar('to_type', { length: 16 }).$type<LinkType>().notNull(),
+    toId: uuid('to_id').notNull(),
+    /** `mention` se deriva de una nota y se puede volver a derivar; `manual` no. */
+    origin: varchar('origin', { length: 8 }).$type<LinkOrigin>().notNull().default('manual'),
+    /** La pareja en orden canonico. Unica, y por eso una sola fila por pareja. */
+    pairKey: text('pair_key').notNull(),
+    version: integer('version').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+  },
+  (table) => [
+    uniqueIndex('links_pair_key_idx').on(table.pairKey),
+    index('links_workspace_updated_at_idx').on(table.workspaceId, table.updatedAt),
+    index('links_owner_idx').on(table.ownerId),
+    // Los dos indices de la navegacion: "que apunta a esto" y "esto a que
+    // apunta", que son las dos preguntas que el grafo hace en cada salto.
+    index('links_from_idx').on(table.fromType, table.fromId),
+    index('links_to_idx').on(table.toType, table.toId),
+    check(
+      'links_owner_or_workspace',
+      sql`${table.workspaceId} is not null or ${table.ownerId} is not null`,
+    ),
+    // El contrato ya rechaza un vinculo que apunta a su origen, pero el
+    // contrato solo guarda a quien lo usa: una fila que llegue por otra via
+    // —una migracion, un relleno, un cliente viejo— se saltaria esa regla. Un
+    // vinculo que apunta a su origen se dibuja como una relacion que no existe y
+    // obliga a recorrer el grafo con un conjunto de visitados para no dar
+    // vueltas, asi que la regla tambien vive aqui.
+    check('links_not_self', sql`${table.fromId} <> ${table.toId}`),
+  ],
+);
+
+export const linksRelations = relations(links, ({ one }) => ({
+  workspace: one(workspaces, { fields: [links.workspaceId], references: [workspaces.id] }),
+  owner: one(users, { fields: [links.ownerId], references: [users.id] }),
+}));
+
+export type LinkRow = typeof links.$inferSelect;
 
 export const listItemsRelations = relations(listItems, ({ one }) => ({
   list: one(lists, { fields: [listItems.listId], references: [lists.id] }),
