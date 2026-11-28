@@ -392,12 +392,27 @@ export const ACCIONES: Record<string, MenuAccion> = {
     puede cambiarle la urgencia. Y es `pagina` y no `hoja` porque elegir una
     prioridad **no cierra el menu** —se elige, se cambia de opinion y se vuelve a
     elegir, igual que el icono—, asi que la hoja la corre con `correrEnLaPagina`.
+
+    ------------------------------------------------------------------
+    Y POR QUE UN VIEWER NO LA RECIBE
+    ------------------------------------------------------------------
+
+    Porque escribe: la hoja llama `updateBookmarkAction`, que escribe en local y
+    encola, y el servidor **vuelve a comprobar el rol** y rechaza la escritura con
+    un 403. Un viewer veria el selector moverse, el chip de la fila cambiar y el
+    valor no llegaria nunca —o volveria borrado en el pull siguiente—: una fila que
+    funciona hasta que sincroniza es peor que una fila que no esta.
+
+    Es la misma regla que `move` (`registry.tsx:463`), y sin `motivo` por el mismo
+    criterio: `move` tampoco lo lleva para este caso, porque la fila simplemente no
+    se ofrece. El `motivo` es para lo que existe y no es tuyo —borrar algo
+    compartido—, no para lo que no puedes hacer en absoluto.
   */
   priority: {
     id: "priority",
     labelKey: "bookmarks.priority",
     icon: "flag-outline",
-    disponible: (ctx) => ctx.kind === "bookmark",
+    disponible: (ctx) => ctx.kind === "bookmark" && ctx.entity.role !== "viewer",
     destino: { tipo: "pagina", page: "priority" },
   },
 

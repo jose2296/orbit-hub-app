@@ -16,7 +16,7 @@ import { useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useSpacesTree } from "@/hooks/use-spaces-tree";
 import { pluralKey, useTranslation } from "@/lib/i18n";
-import { handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
+import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 
 export interface GrupoHuerfanos {
@@ -88,20 +88,10 @@ export default function UnclassifiedScreen() {
 
   const grupos = useMemo(() => agruparHuerfanos(bookmarks), [bookmarks]);
 
-  /*
-    El enlace que el menu pinta, **derivado de la lista y no de la foto**.
-
-    `menuAbierto` es el objeto del render en que se toco la fila, y la cache
-    devuelve objetos nuevos en cada relectura. Con el menu abierto —la pagina de
-    prioridad no lo cierra, para probar varias sin reabrirlo— escribir no cambiaba
-    el `ctx`: la fila mostraba la prioridad nueva y el selector del menu seguia
-    marcando la anterior. Derivarlo del id deja una sola verdad, que es la
-    entidad, y el `??` cubre que el enlace deje de estar en el inbox con el menu
-    abierto —pasa al clasificarlo—: ahi se sigue pintando la foto.
-  */
-  const enlaceEnElMenu = menuAbierto
-    ? (bookmarks.find((bookmark) => bookmark.id === menuAbierto.id) ?? menuAbierto)
-    : null;
+  // El enlace que el menu pinta, **del estado vivo**: el que se guardo al abrir es
+  // una foto, y la pagina de prioridad escribe sin cerrar el menu. El por que esta
+  // en `entidadViva`, que es el unico sitio donde se explica.
+  const enlaceEnElMenu = entidadViva(bookmarks, menuAbierto);
 
   /*
     `filas` **se fue**: el nombre que cae al host, el subtitulo que junta host y

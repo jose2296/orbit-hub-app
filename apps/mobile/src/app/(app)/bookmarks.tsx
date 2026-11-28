@@ -20,7 +20,7 @@ import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
 import { useTranslation } from "@/lib/i18n";
-import { handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
+import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 
 /**
@@ -136,27 +136,10 @@ export default function BookmarksListScreen() {
   /** La hoja de filtros y orden, cerrada hasta que el embudo la abre. */
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
 
-  /*
-    ------------------------------------------------------------------
-    EL ENLACE QUE EL MENU PINTA, DERIVADO DE LA LISTA Y NO DE LA FOTO
-    ------------------------------------------------------------------
-
-    `menuAbierto` es el objeto de la foto del render en que se toco la fila, y la
-    cache devuelve objetos nuevos en cada relectura. Mientras el menu se queda
-    abierto —que es justo lo que hacen la pagina de prioridad y la de icono, para
-    probar varias sin reabrirlo—, escribir no cambiaba el `ctx`: la fila ya
-    mostraba la prioridad nueva y el selector del menu seguia marcando la
-    anterior, que es el peor de los dos mundos porque el chip dice una cosa y el
-    control que lo acaba de escribir dice otra.
-
-    Se deriva del id contra `todos`, que es la lista sin filtrar de esta pantalla,
-    asi que la verdad sigue siendo una sola: la entidad. Y el `??` es para el caso
-    en que el enlace deje de estar mientras el menu esta abierto: ahi se sigue
-    pintando la foto, que es lo que ya se estaba mirando, en vez de un menu vacio.
-  */
-  const enlaceEnElMenu = menuAbierto
-    ? (todos.find((bookmark) => bookmark.id === menuAbierto.id) ?? menuAbierto)
-    : null;
+  // El enlace que el menu pinta, **del estado vivo**: el que se guardo al abrir es
+  // una foto, y la pagina de prioridad escribe sin cerrar el menu. El por que esta
+  // en `entidadViva`, que es el unico sitio donde se explica.
+  const enlaceEnElMenu = entidadViva(todos, menuAbierto);
 
   /*
     La cabecera lleva el embudo y su contador, como la coleccion.

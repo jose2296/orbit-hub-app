@@ -342,6 +342,27 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
     expect(ACCIONES.delete?.disponible?.(ajeno)).toBe(false);
     expect(ACCIONES.delete?.motivo?.(ajeno)).toBeTruthy();
   });
+
+  it("la prioridad no se le ofrece a un viewer, y desaparece como `move`", () => {
+    /*
+      Porque escribe: `updateBookmarkAction` guarda en local y encola, y el
+      servidor rechaza con 403 la escritura de quien no puede editar. Con la fila
+      ahi, el viewer veria la pildora moverse y el chip cambiar y el valor no
+      llegaria nunca —o volveria borrado en el pull—.
+
+      Se afirma contra `move`, que es la accion que ya lo hace asi, y no contra una
+      idea del guard: las dos tienen que desaparecer de la lista por el mismo
+      motivo, sin `motivo` que explicar, porque no es "existe y no es tuya" sino
+      "no la puedes hacer".
+    */
+    const mio = menuCtxDeBookmark(BASE)!;
+    const viewer = menuCtxDeBookmark({ ...BASE, role: "viewer" })!;
+    const ids = accionesPara(viewer).map((accion) => accion.id);
+
+    expect(accionesPara(mio).map((accion) => accion.id)).toContain("priority");
+    expect(ids).not.toContain("priority");
+    expect(ids, "la regla de prioridad es la de move").not.toContain("move");
+  });
 });
 
 describe("los handlers escriben con las acciones que ya existen", () => {

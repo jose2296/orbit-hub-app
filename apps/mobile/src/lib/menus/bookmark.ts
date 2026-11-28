@@ -76,6 +76,53 @@ export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null
 }
 
 /**
+ * El enlace que el menu pinta, **derivado de la lista y no de la foto**.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE HACE FALTA
+ * ------------------------------------------------------------------
+ *
+ * Porque las tres pantallas guardan el `Bookmark` del render en que se toco la
+ * fila (`useState<Bookmark | null>`), y la cache devuelve **objetos nuevos** en
+ * cada relectura. Mientras el menu se queda abierto —que es justo lo que hacen la
+ * pagina de prioridad y la de icono, para probar varias sin reabrirlo—, escribir
+ * no cambiaba el `ctx`: la fila ya mostraba la prioridad nueva y el selector del
+ * menu seguia marcando la anterior. El chip decia una cosa y el control que lo
+ * acaba de escribir decia otra, que es el peor de los dos mundos porque parece
+ * que el toque no aterrizo.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE UNA FUNCION PURA Y NO UN HOOK
+ * ------------------------------------------------------------------
+ *
+ * Porque no hay estado ni efecto: es un `find` sobre un array que la pantalla ya
+ * tiene. Un hook obligaria a una regla de hooks y a un `useMemo` para devolver lo
+ * mismo, y el que lo llamara desde una rama condicional se comeria un error de
+ * orden de hooks para un calculo de una linea.
+ *
+ * Y vive aca, junto a `menuCtxDeBookmark`, porque es la misma pregunta vista desde
+ * el otro lado: el adaptador normaliza la entidad para el menu y esto elige **cual**
+ * entidad es. Las tres pantallas lo escribian igual, con el mismo comentario de
+ * diez lineas, que es la duplicacion que este archivo existe para no tener.
+ *
+ * ------------------------------------------------------------------
+ * Y EL `??` DE LA FOTO
+ * ------------------------------------------------------------------
+ *
+ * Es para el caso en que la entidad deje de estar en la lista con el menu abierto
+ * —pasa al clasificar en el inbox, que saca la fila—: ahi se sigue pintando la
+ * foto, que es lo que ya se estaba mirando, en vez de un menu vacio.
+ */
+export function entidadViva(
+  lista: readonly Bookmark[],
+  seleccionada: Bookmark | null,
+): Bookmark | null {
+  if (!seleccionada) return null;
+
+  return lista.find((bookmark) => bookmark.id === seleccionada.id) ?? seleccionada;
+}
+
+/**
  * Guardar y borrar, con las acciones que ya existen.
  *
  * Local-first como el resto: el tombstone se escribe en la cache y la operacion
@@ -99,7 +146,7 @@ export function handlersDeBookmark(
     rename: (title) =>
       updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, title }),
     // La urgencia, por la misma accion que el renombrar: local-first y con la
-    // version que habia cuando se abrio el menu, que `localUpdate` vuelve a leer.
+    // version viva de la entidad, que las pantallas derivan de la lista cargada.
     prioridad: (priority) =>
       updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, priority }),
     borrar: () => deleteBookmarkAction(bookmark.id),
