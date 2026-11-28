@@ -1,6 +1,7 @@
 import type { ListItem, ListOrderMode, Priority } from "@orbit-hub/contracts";
 
 import type { BadgeTone } from "@/components/ui/badge";
+import type { IconName } from "@/components/ui/button";
 
 /**
  * How a list is read.
@@ -83,6 +84,29 @@ export const PRIORITY_TONE: Record<Priority, BadgeTone> = {
   low: "info",
   medium: "warning",
   high: "danger",
+};
+
+/**
+ * El glifo de cada urgencia en una fila, al lado del color.
+ *
+ * Tres formas que escalan en vez de tres que solo son distintas: un anillo, un
+ * anillo con una exclamacion y un triangulo. A diez puntos el color hace la mitad
+ * del trabajo —una insignia debajo de un titulo es pequeña, y dos rojos a diez
+ * puntos son un rojo— asi que la forma es lo que sigue diciendo *cuanta* urgencia
+ * hay cuando los colores no se comparan uno al lado del otro.
+ *
+ * Sin `none`: algo sin urgencia no dibuja insignia, asi que no hay donde poner un
+ * glifo.
+ *
+ * Vive aqui, junto a `PRIORITY_TONE`, porque las dos son la misma decision dicha
+ * dos veces: quien pinta una prioridad en cualquier fila las necesita juntas o no
+ * las pinta igual. Estaba dentro de `task-row.tsx`, y una fila de bookmark que
+ * quisiera el mismo glifo tenia que copiarlo.
+ */
+export const PRIORITY_ICON: Record<Exclude<Priority, "none">, IconName> = {
+  low: "remove-circle-outline",
+  medium: "alert-circle-outline",
+  high: "warning",
 };
 
 /**

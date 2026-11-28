@@ -9,6 +9,7 @@ import type { IconName } from "./button";
 import { useLongPressText } from "@/hooks/use-long-press-text";
 
 import { AppText } from "./text";
+import type { TextTone } from "./text";
 
 export interface SectionHeaderProps {
   title: string;
@@ -62,6 +63,14 @@ export interface ListRowProps {
    */
   leading?: ReactNode;
   title: string;
+  /**
+   * The colour of the title, for a row that is in a state of its own.
+   *
+   * A bookmark that has already been read paints its title muted, and the row is
+   * the one that draws it. Defaults to the theme's text colour, so every other
+   * caller keeps the title it had.
+   */
+  titleTone?: TextTone;
   subtitle?: string;
   icon?: IconName;
   onPress?: () => void;
@@ -79,6 +88,7 @@ export interface ListRowProps {
 /** Settings/list row used across the app so touch targets stay consistent. */
 export function ListRow({
   title,
+  titleTone,
   subtitle,
   icon,
   leading,
@@ -128,7 +138,10 @@ export function ListRow({
         </View>
       ) : null}
       <View style={styles.flex}>
-        <AppText variant="bodyStrong" tone={destructive ? "danger" : "default"}>
+        <AppText
+          variant="bodyStrong"
+          tone={destructive ? "danger" : (titleTone ?? "default")}
+        >
           {title}
         </AppText>
         {subtitle ? (

@@ -1,12 +1,15 @@
-import { View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Pressable, View } from "react-native";
 
 import type { Bookmark, BookmarkExtractionState } from "@orbit-hub/contracts";
 
+import { Badge } from "@/components/ui/badge";
 import { ListRow } from "@/components/ui/list-row";
 import { ANCHO_RESERVADO, MenuButton } from "@/components/ui/menu-button";
 import { SwipeRow, type SwipeRowGuard } from "@/components/ui/swipe-row";
 import { useTranslation } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
+import { PRIORITY_ICON, PRIORITY_TONE } from "@/lib/lists/item-presentation";
 import { hostDe, tituloDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 import type { Theme } from "@/theme";
@@ -17,6 +20,14 @@ export interface LinkRowProps {
   onPress: () => void;
   /** Abre el menu de la fila, y la fila no sabe de que hoja se trata. */
   onMenu: () => void;
+  /**
+   * Alterna "ya lo lei", y **la fila no escribe**.
+   *
+   * Opcional a proposito: sin esta prop no se dibuja el control, y las pantallas
+   * que no ofrecen marcarlo dibujan la fila que dibujaban antes. Con la prop, la
+   * pantalla decide que se escribe y cuando; la fila solo dice que se pulso.
+   */
+  onToggleDone?: () => void;
   /** Donde vive el enlace (`Espacio › Carpeta`), para las vistas que cruzan espacios. */
   lugar?: string;
   /**
@@ -49,9 +60,11 @@ export interface LinkRowProps {
  *
  * Lo que **queda afuera** es lo que las tres hacian distinto y por que: la
  * pantalla decide a donde lleva el toque (el lector, el triage) y que hoja
- * behind el menu, y por eso lo unico que la fila recibe es el `Bookmark` entero y
- * dos `onPress`. Una fila que decidiera eso seria una fila que obliga a las tres
- * pantallas a coincidir en un detalle que no les corresponde.
+ * behind el menu, y por eso lo unico que la fila recibe es el `Bookmark` entero,
+ * los `onPress` que la pantalla quiera ofrecer y, si ofrece marcarlo, el
+ * `onToggleDone` que escribe por ella. Una fila que decidiera eso seria una fila
+ * que obliga a las tres pantallas a coincidir en un detalle que no les
+ * corresponde.
  *
  * ------------------------------------------------------------------
  * LO QUE NO VIVE ACA
@@ -62,7 +75,14 @@ export interface LinkRowProps {
  * montara la hoja, habria un `Modal` por fila —y `Sheet` es un `Modal`— que es
  * justo lo que `entity-menu-sheet.test.ts` cuenta para detectar dos fondos.
  */
-export function LinkRow({ bookmark, onPress, onMenu, testID, lugar }: LinkRowProps) {
+export function LinkRow({
+  bookmark,
+  onPress,
+  onMenu,
+  onToggleDone,
+  testID,
+  lugar,
+}: LinkRowProps) {
   const theme = useTheme();
   const t = useTranslation();
 
@@ -98,31 +118,78 @@ export function LinkRow({ bookmark, onPress, onMenu, testID, lugar }: LinkRowPro
         paddingRight: ANCHO_RESERVADO,
       }}
     >
+      {/*
+        El control de "ya lo lei", **hermano de la fila y no dentro**.
+
+        Dentro del `Pressable` de `ListRow` seria `<button>` dentro de `<button>`
+        en web, y el navegador desarma la anidacion: el toque que marca el enlace
+        abriria el lector. Por eso vive al lado, antes del titulo, y solo aparece
+        cuando la pantalla ofrece marcarlo.
+      */}
+      {onToggleDone ? (
+        <Pressable
+          testID={`${testID}-done`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: bookmark.completed }}
+          accessibilityLabel={t("bookmarks.markDone")}
+          onPress={onToggleDone}
+          hitSlop={theme.spacing.xs}
+        >
+          <Ionicons
+            name={bookmark.completed ? "checkmark-circle" : "ellipse-outline"}
+            size={20}
+            color={bookmark.completed ? theme.colors.accent : theme.colors.textMuted}
+          />
+        </Pressable>
+      ) : null}
       <ListRow
         title={titulo}
+        /*
+          El titulo en `muted` y no tachado: un enlace leido sigue siendo el
+          titulo que era, y el tachado de una tarea dice "hecha" sobre algo que se
+          puede deshacer; aca alcanza con bajarlo de tono para que la lista se lea
+          por lo que falta.
+        */
+        titleTone={bookmark.completed ? "muted" : "default"}
         // Y `undefined` en vez de la cadena vacia: `ListRow` dibuja el subtitulo
         // si es truthy, asi que las dos formas coinciden, y una sola regla para las
         // tres pantallas.
         subtitle={subtitulo.length > 0 ? subtitulo : undefined}
         icon="bookmark-outline"
         leading={
-          <View
-            style={{
-              /*
-                El punto, con los **tokens del tema** y no con numeros: `sm` es 8 y
-                `xs` es 4, asi que la caja es de ocho y el circulo de cuatro. Venia
-                escrito a mano de las tres copias de la fila, y ahi la excepcion
-                era defendible porque eran tres archivos con el tema a la vista en
-                otro lado; ahora estan en uno solo, con `theme.spacing` a dos lineas
-                de `gap: theme.spacing.sm`, y un `8` al lado de un `theme.spacing.sm`
-                es el tipo de numero que se desincroniza sin avisar.
-              */
-              width: theme.spacing.sm,
-              height: theme.spacing.sm,
-              borderRadius: theme.spacing.xs,
-              backgroundColor: COLOR_ESTADO[bookmark.extractionState](theme),
-            }}
-          />
+          <>
+            <View
+              style={{
+                /*
+                  El punto, con los **tokens del tema** y no con numeros: `sm` es 8 y
+                  `xs` es 4, asi que la caja es de ocho y el circulo de cuatro. Venia
+                  escrito a mano de las tres copias de la fila, y ahi la excepcion
+                  era defendible porque eran tres archivos con el tema a la vista en
+                  otro lado; ahora estan en uno solo, con `theme.spacing` a dos lineas
+                  de `gap: theme.spacing.sm`, y un `8` al lado de un `theme.spacing.sm`
+                  es el tipo de numero que se desincroniza sin avisar.
+                */
+                width: theme.spacing.sm,
+                height: theme.spacing.sm,
+                borderRadius: theme.spacing.xs,
+                backgroundColor: COLOR_ESTADO[bookmark.extractionState](theme),
+              }}
+            />
+            {/*
+              La urgencia, **solo si hay una**. La insignia es la misma que pinta
+              la fila de una tarea —mismo tono, mismo glifo, misma palabra— porque
+              "que va primero" es la misma pregunta y una segunda escala seria una
+              segunda respuesta que se puede desincronizar.
+            */}
+            {bookmark.priority !== "none" ? (
+              <Badge
+                label={t(`items.priority.${bookmark.priority}` as never)}
+                tone={PRIORITY_TONE[bookmark.priority]}
+                icon={PRIORITY_ICON[bookmark.priority]}
+                size="compact"
+              />
+            ) : null}
+          </>
         }
         rightLabel={bookmark.siteName ?? undefined}
         chevron
