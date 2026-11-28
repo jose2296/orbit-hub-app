@@ -247,6 +247,7 @@ git commit -m "feat(api): bookmarks persisten completed y priority via sync"
   - `sortBookmarks(bookmarks: Bookmark[], mode: BookmarkSortMode = 'recent'): Bookmark[]`
   - `readShowDonePreference(): boolean`, `saveShowDonePreference(value: boolean): void`
   - `readSortPreference(): BookmarkSortMode`, `saveSortPreference(mode: BookmarkSortMode): void`
+  - `useBookmarkView(bookmarks: Bookmark[])` en `apps/mobile/src/hooks/use-bookmark-view.ts`: `{ visible, hiddenDone, showDone, setShowDone, sort, setSort }`. Existe para que la colección y el inbox no tengan dos copias de la misma composición; las tareas 5 y 6 lo consumen y no vuelven a escribir ese cableado.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -386,15 +387,47 @@ export function saveSortPreference(mode: BookmarkSortMode): void {
 }
 ```
 
-- [ ] **Step 5: Run tests to verify they pass**
+- [ ] **Step 5: Implement `useBookmarkView`**
+
+`apps/mobile/src/hooks/use-bookmark-view.ts`: estado de vista con las preferencias como valor inicial, y las tres piezas puras compuestas. `setShowDone` y `setSort` escriben la preferencia **y** actualizan el estado, para que un cambio de pantalla no pierda el gesto.
+
+```ts
+export function useBookmarkView(bookmarks: Bookmark[]) {
+  const [showDone, setShowDoneState] = useState(readShowDonePreference);
+  const [sort, setSortState] = useState<BookmarkSortMode>(readSortPreference);
+
+  const visible = useMemo(
+    () =>
+      sortBookmarks(
+        applyBookmarkFilters(bookmarks, { completed: showDone ? undefined : false }),
+        sort,
+      ),
+    [bookmarks, showDone, sort],
+  );
+  const hiddenDone = useMemo(() => bookmarks.filter((b) => b.completed).length, [bookmarks]);
+
+  const setShowDone = (value: boolean) => {
+    saveShowDonePreference(value);
+    setShowDoneState(value);
+  };
+  const setSort = (value: BookmarkSortMode) => {
+    saveSortPreference(value);
+    setSortState(value);
+  };
+
+  return { visible, hiddenDone, showDone, setShowDone, sort, setSort };
+}
+```
+
+- [ ] **Step 6: Run tests to verify they pass**
 
 Run: `cd apps/mobile && npx vitest run test/use-bookmarks.test.ts test/bookmark-preferences.test.ts`
 Expected: PASS, incluido el test viejo de `updatedAt`.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add apps/mobile/src/hooks/use-bookmarks.ts apps/mobile/src/lib/bookmarks/preferences.ts apps/mobile/test/use-bookmarks.test.ts apps/mobile/test/bookmark-preferences.test.ts
+git add apps/mobile/src/hooks/use-bookmarks.ts apps/mobile/src/hooks/use-bookmark-view.ts apps/mobile/src/lib/bookmarks/preferences.ts apps/mobile/test/use-bookmarks.test.ts apps/mobile/test/bookmark-preferences.test.ts
 git commit -m "feat(mobile): filtro por estado, tres ordenes y preferencia de vista"
 ```
 
@@ -407,24 +440,27 @@ git commit -m "feat(mobile): filtro por estado, tres ordenes y preferencia de vi
 - Modify: `apps/mobile/src/lib/lists/item-presentation.ts:81` (exportar `PRIORITY_ICON`)
 - Modify: `apps/mobile/src/components/lists/task-row.tsx:29` (importar en vez de declarar)
 - Modify: `apps/mobile/src/lib/bookmarks/actions.ts:105-147`
+- Create: `apps/mobile/src/lib/bookmarks/changes.ts`
 - Modify: `apps/mobile/src/lib/i18n/dictionaries.ts`
-- Test: `apps/mobile/test/use-bookmarks.test.ts` (no nuevo archivo: la fila se verifica a mano; lo que se prueba es lo que escribe)
+- Test: `apps/mobile/test/bookmark-changes.test.ts` (archivo nuevo; la fila se verifica a mano)
 
 **Interfaces:**
 - Consumes: `updateBookmarkAction(input: { id: string; baseVersion: number } & BookmarkChanges)` (`actions.ts:133`).
 - Produces:
-  - `BookmarkChanges.completed?: boolean` y `BookmarkChanges.priority?: Priority`
+  - `BookmarkChanges.completed?: boolean` y `BookmarkChanges.priority?: Priority` (en `changes.ts`, que `actions.ts` re-exporta)
   - `toggleBookmarkDone(bookmark: Bookmark): Promise<void>`
   - `LinkRowProps.onToggleDone?: () => void` — la fila no escribe, el llamador decide.
 
 - [ ] **Step 1: Write the failing test**
 
-En `apps/mobile/test/use-bookmarks.test.ts`, dentro del `describe` nuevo de la tarea 3, sobre `BookmarkChanges` no se puede probar sin la caché; en cambio se fija la regla del mapa de escritura extrayéndola. En `apps/mobile/test/bookmark-changes.test.ts`:
+`cambiosDeBookmark` vive en un módulo propio, `lib/bookmarks/changes.ts`, y no en `actions.ts`: `actions.ts` importa el motor offline, que arrastra `expo-sqlite` y `expo-crypto`, y un test que importa ese archivo tiene que mockear medio runtime antes de probar un mapa de claves. `actions.ts` re-exporta el tipo y la función, así que ningún llamador cambia.
+
+En `apps/mobile/test/bookmark-changes.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
 
-import { cambiosDeBookmark } from '../src/lib/bookmarks/actions';
+import { cambiosDeBookmark } from '../src/lib/bookmarks/changes';
 
 describe('los cambios que se escriben de un bookmark', () => {
   it('manda completed y priority solo cuando vienen definidos', () => {
@@ -438,16 +474,18 @@ describe('los cambios que se escriben de un bookmark', () => {
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `cd apps/mobile && npx vitest run test/bookmark-changes.test.ts`
-Expected: FAIL — `cambiosDeBookmark` no existe.
+Expected: FAIL — el módulo `lib/bookmarks/changes` no existe.
 
 - [ ] **Step 3: Implement the write path**
 
-En `actions.ts`, agregar a `BookmarkChanges`:
+En `lib/bookmarks/changes.ts`, mover ahí la interfaz `BookmarkChanges` con los dos campos nuevos y la función:
 
 ```ts
   completed?: boolean;
   priority?: Priority;
 ```
+
+`cambiosDeBookmark` es el cuerpo de `cambios` que hoy está dentro de `updateBookmarkAction`, con las dos líneas nuevas. En `actions.ts`, importar `cambiosDeBookmark` y usarlo, y re-exportar `BookmarkChanges` para no tocar a los llamadores.
 
 Extraer el armado del payload a una función exportada y usarla en `updateBookmarkAction`:
 
@@ -517,7 +555,7 @@ Expected: PASS.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add apps/mobile/src/components/bookmarks/link-row.tsx apps/mobile/src/lib/lists/item-presentation.ts apps/mobile/src/components/lists/task-row.tsx apps/mobile/src/lib/bookmarks/actions.ts apps/mobile/src/lib/i18n/dictionaries.ts apps/mobile/test/bookmark-changes.test.ts
+git add apps/mobile/src/components/bookmarks/link-row.tsx apps/mobile/src/lib/lists/item-presentation.ts apps/mobile/src/components/lists/task-row.tsx apps/mobile/src/lib/bookmarks/actions.ts apps/mobile/src/lib/bookmarks/changes.ts apps/mobile/src/lib/i18n/dictionaries.ts apps/mobile/test/bookmark-changes.test.ts
 git commit -m "feat(mobile): la fila de enlace muestra estado y prioridad"
 ```
 
@@ -569,18 +607,12 @@ export function bookmarksEmptyKind(
 
 - [ ] **Step 4: Wire the screen**
 
-En `[collectionId].tsx`, el hook pasa a pedir el filtro y el orden:
+En `[collectionId].tsx`, el hook de vista reemplaza el cableado manual (el de la tarea 3):
 
 ```tsx
-const [showDone, setShowDone] = useState(readShowDonePreference);
-const [sort, setSort] = useState<BookmarkSortMode>(readSortPreference);
-
 const { bookmarks: todos } = useBookmarks({ collectionId: collectionId ?? NINGUNA_COLECCION });
-const bookmarks = useMemo(
-  () => sortBookmarks(applyBookmarkFilters(todos, { completed: showDone ? undefined : false }), sort),
-  [todos, showDone, sort],
-);
-const ocultos = useMemo(() => todos.filter((b) => b.completed).length, [todos]);
+const { visible: bookmarks, hiddenDone: ocultos, showDone, setShowDone, sort, setSort } =
+  useBookmarkView(todos);
 ```
 
 El comentario de las líneas 213-220 que prohíbe un `.sort` local se reemplaza: el criterio ya no es un segundo criterio escondido, es uno elegido por la persona y aplicado por la función pura.
@@ -656,7 +688,7 @@ git commit -m "feat(mobile): coleccion filtra hechos, ordena por criterio y se r
 
 - [ ] **Step 1: Implement the inbox**
 
-Mismo patrón que la tarea 5: preferencia compartida, `applyBookmarkFilters(todos, { completed: showDone ? undefined : false })` y `sortBookmarks(..., sort)`. La cabecera suma el mismo botón de filtro/orden. Si el listado queda vacío con hechos ocultos, el vacío dice "todo leído".
+Mismo patrón que la tarea 5, con el hook de la tarea 3 y sin volver a escribir el cableado: `useBookmarks({ workspaceId })` para leer, y `useBookmarkView(todos)` para lo visible, el conteo de ocultos, el toggle y el criterio. La cabecera suma el mismo botón de filtro/orden. Si el listado queda vacío con hechos ocultos, el vacío dice "todo leído".
 
 - [ ] **Step 2: Implement the detail header**
 
@@ -738,7 +770,7 @@ En `entity-menu-sheet.tsx`, junto a los otros `pagina === "..."`:
 ) : null}
 ```
 
-`correrEnLaPagina` y no `correr`: elegir prioridad no cierra el menu, igual que elegir icono. `MenuContext.entity` para un bookmark necesita el campo `priority`: se agrega en `menuCtxDeBookmark` (`lib/menus/bookmark.ts:46-60`).
+`correrEnLaPagina` y no `correr`: elegir prioridad no cierra el menu, igual que elegir icono. `MenuContext.entity` es un tipo compartido que no conoce el contrato de ninguna entidad, así que el campo se declara **opcional** —`priority?: Priority`— con el mismo criterio que `caps.openOriginal`, que solo existe donde hay una URL: el registro lo lee y un kind que no lo trae simplemente no dibuja esa página. Se rellena en `menuCtxDeBookmark` (`lib/menus/bookmark.ts:46-60`).
 
 - [ ] **Step 4: Add the handler**
 
