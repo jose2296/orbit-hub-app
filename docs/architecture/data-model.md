@@ -34,6 +34,7 @@ workspaces ──< memberships >── users
 | `folders` | `parent_id` nullable; cycles are rejected by the API |
 | `lists` | `kind` = `tasks` \| `board` \| `movies` \| `series` \| `movies_and_series` \| `books`; one shape for all six. `states` jsonb holds a board's columns, in order, and is `[]` on every other kind |
 | `list_items` | Position, completed, priority, tags, `external_id`, `metadata` jsonb, `annotation`, `state_id`: the board column the row is drawn in |
+| `bookmarks` | A saved link: `url`, title and site metadata, the extracted `document` plus `plain_text`, `extraction_state`, `position`, `tags`, `completed` and `priority`. `collection_id` is nullable and `on delete set null`: deleting a collection unfiles its links instead of taking them with it |
 | `notes` | `document` jsonb (portable editor format) plus denormalised `plain_text` for search |
 | `attachments` | Storage key, never a public URL; size and mime type validated server side |
 | `invitations` | Token, role, expiry, status; single use |
@@ -47,6 +48,16 @@ provider again.
 `notes` until [ADR 0008](adr/0008-note-entity.md), which settled that a note is an entity of its
 own: the name collision had led to a comment claiming notes had no table of their own, which
 Phase 4 makes false, because a note is a document and does not fit in a `varchar(2000)`.
+
+`bookmarks.completed` is a bit and not a status enum, and that is not an accident of typing.
+The row already carries one enum — `extraction_state`, which says how the page was fetched — and it
+answers a different question from the one the reader asks. "Have I read this?" has two answers and
+no middle: a link that is half read is unread, and the collection hides the row as soon as it is
+marked (`applyBookmarkFilters` with `completed: false`, in `use-bookmark-view.ts`). A status column
+would invite states nothing in the product can produce, and every one of them would be a migration.
+A bit that defaults to `false` also states the default honestly: saving a link is not having read
+it. `priority` is not a second scale either; it is the same `list_items.priority` enum, because
+"what goes first" is one question, not one per kind of row.
 
 A board is `kind: 'board'` and its columns are `lists.states`: a jsonb array whose **order is
 the order of the columns**, so reordering columns is one write and not one write per column.
