@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   alcanceDe,
@@ -11,6 +11,63 @@ import {
   toRow,
   type ContentRow,
 } from '../src/lib/content-order';
+import { withBookmarkDefaults } from '../src/hooks/use-bookmarks';
+
+/*
+  `toRow.bookmark` toma el nombre de `lib/menus/bookmark`, y ese modulo importa
+  `@/lib/bookmarks/actions`, que por `@/lib/offline` llega a `expo-sqlite`. Este
+  archivo prueba funciones puras, asi que la accion se mockea antes de importar
+  el orden — el mismo mock, y por el mismo motivo, que el de `bookmark-menu.test.ts`:
+  sin el, probar una fila seria abrir la base de datos.
+*/
+vi.mock('@/lib/bookmarks/actions', () => ({
+  deleteBookmarkAction: vi.fn(),
+  updateBookmarkAction: vi.fn(),
+}));
+
+/*
+  `use-bookmarks` tambien es puro, pero lee la cache por `@/lib/offline`, que es
+  `expo-sqlite`. Se mockea con lo unico que el hook usa fuera de una pantalla: el
+  almacen y la suscripcion, igual que en `use-bookmarks.test.ts`.
+*/
+vi.mock('@/lib/offline', () => ({
+  getLocalStoreReady: vi.fn(),
+  subscribeToLocalStore: vi.fn(() => () => undefined),
+}));
+
+/**
+ * La fila de un enlace, que es la cuarta cosa que se reordena a mano.
+ *
+ * Solo entra por la hoja de orden de una coleccion, y lo que importa es que su
+ * nombre salga de la regla unica —`tituloDeBookmark`, con la caida al host— y no
+ * de una copia escrita aca: es exactamente lo que el guard del nombre prohíbe en
+ * las pantallas.
+ */
+describe('toRow.bookmark', () => {
+  it('lleva el nombre de la regla unica y la posicion del enlace', () => {
+    const fila = toRow.bookmark(
+      withBookmarkDefaults({
+        id: 'b1',
+        url: 'https://ejemplo.test/salsa',
+        title: 'Salsa',
+        position: 3,
+      }),
+    );
+
+    expect(fila.kind).toBe('bookmark');
+    expect(fila.id).toBe('b1');
+    expect(fila.name).toBe('Salsa');
+    expect(fila.position).toBe(3);
+  });
+
+  it('sin titulo cae al host, como la fila de la lista', () => {
+    const fila = toRow.bookmark(
+      withBookmarkDefaults({ id: 'b2', url: 'https://ejemplo.test/pan' }),
+    );
+
+    expect(fila.name).toBe('ejemplo.test');
+  });
+});
 
 /**
  * The three things in a folder, ordered as one list.

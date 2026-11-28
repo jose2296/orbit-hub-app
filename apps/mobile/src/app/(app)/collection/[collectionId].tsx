@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
 import type { Bookmark, Collection } from "@orbit-hub/contracts";
@@ -13,14 +13,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useHeaderAction } from "@/components/ui/header-action";
+import { ReorderSheet } from "@/components/ui/reorder-sheet";
 import { Screen } from "@/components/ui/screen";
-import { useBookmarks } from "@/hooks/use-bookmarks";
+import { Sheet, SheetOptions } from "@/components/ui/sheet";
+import { AppText } from "@/components/ui/text";
+import { useBookmarkView } from "@/hooks/use-bookmark-view";
+import { bookmarksEmptyKind, sortBookmarks, useBookmarks } from "@/hooks/use-bookmarks";
 import { useCollections } from "@/hooks/use-collections";
 import { useScreenSpace } from "@/hooks/use-screen-space";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useWorkspaces } from "@/hooks/use-workspaces";
-import { useTranslation } from "@/lib/i18n";
-import { handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
+import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import type { ContentRow } from "@/lib/content-order";
+import { toRow } from "@/lib/content-order";
+import { saveContentOrder } from "@/lib/content-order-save";
+import { pluralKey, useTranslation } from "@/lib/i18n";
+import { handlersDeBookmark, menuCtxDeBookmark, tituloDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 
 /**
@@ -85,6 +93,14 @@ export default function CollectionScreen() {
   */
   const [coleccionConMenu, setColeccionConMenu] = useState<Collection | null>(null);
   const [enlaceConMenu, setEnlaceConMenu] = useState<Bookmark | null>(null);
+  /*
+    Los dos estados de la vista: la hoja de filtros y orden, y la hoja que reordena
+    a mano. Son dos y no uno porque son dos hojas distintas —una lista de opciones y
+    una lista con asa por fila— y la segunda necesita la primera cerrada para
+    pintarse encima; el registro de este par es el de `list/[listId].tsx`.
+  */
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
+  const [reordenAbierto, setReordenAbierto] = useState(false);
 
   /*
     `undefined` y no el `workspaceId` de la ruta: **la ruta no lleva espacio**, y
@@ -150,20 +166,52 @@ export default function CollectionScreen() {
       **solo** dentro de `menu-button.tsx`, que es el componente que la compone y el
       que se la pide como `label`. Un boton de cabecera y un boton de fila son dos
       controles distintos, y por eso tienen dos frases.
+
+    ------------------------------------------------------------------
+    Y POR QUE HAY UN SEGUNDO BOTON AL LADO
+    ------------------------------------------------------------------
+
+    Porque la vista tiene dos preguntas —que se ve y en que orden— y las dos viven
+    en la misma hoja: el embudo las nombra y las abre, y el contador de lo que esta
+    oculto va en el cuerpo, junto a la lista, porque el contador tiene que seguir al
+    listado y la cabecera solo se redibuja cuando se lo piden sus dependencias.
+
+    El boton va **solo con el dibujo** y conserva la etiqueta para el lector de
+    pantalla: dos botones con texto en una cabecera de movil se comen el nombre de
+    la coleccion, que es lo que dice donde estas. Y el reordenar **no** es un tercer
+    icono: vive dentro de la hoja, donde hay sitio para nombrarlo.
   */
   useHeaderAction(
     () =>
       coleccion ? (
-        <Button
-          testID="collection-menu-button"
-          label={t("collections.menu")}
-          variant="ghost"
-          size="sm"
-          icon="ellipsis-horizontal"
-          iconOnly
-          fullWidth={false}
-          onPress={() => setColeccionConMenu(coleccion)}
-        />
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: theme.spacing.xs,
+          }}
+        >
+          <Button
+            testID="collection-filter-button"
+            label={t("bookmarks.filters")}
+            variant="ghost"
+            size="sm"
+            icon="funnel-outline"
+            iconOnly
+            fullWidth={false}
+            onPress={() => setFiltrosAbiertos(true)}
+          />
+          <Button
+            testID="collection-menu-button"
+            label={t("collections.menu")}
+            variant="ghost"
+            size="sm"
+            icon="ellipsis-horizontal"
+            iconOnly
+            fullWidth={false}
+            onPress={() => setColeccionConMenu(coleccion)}
+          />
+        </View>
       ) : null,
     [coleccion, t],
   );
@@ -187,9 +235,110 @@ export default function CollectionScreen() {
     que nadie llega a ver, y el caso de verdad —borrar la coleccion que se esta
     mirando— no pasa por aqui, porque el efecto de mas abajo saca de la pantalla.
   */
-  const { bookmarks, isLoading } = useBookmarks({
+  const { bookmarks: todos, isLoading } = useBookmarks({
     collectionId: collectionId ?? NINGUNA_COLECCION,
   });
+
+  /*
+    Que se ve y en que orden, por el hook compartido con el inbox: el filtro de
+    hechos, los tres criterios y la preferencia del aparato son **el mismo
+    cableado** en las dos pantallas, y repetirlo aca seria una segunda copia que
+    puede diferir sin que nada falle.
+  */
+  const {
+    visible: bookmarks,
+    hiddenDone: ocultos,
+    showDone,
+    setShowDone,
+    sort,
+    setSort,
+  } = useBookmarkView(todos);
+
+  /*
+    ------------------------------------------------------------------
+    EL ORDEN YA NO LO IMPONE ESTA PANTALLA
+    ------------------------------------------------------------------
+
+    Antes lo ponia el hook —`updatedAt desc`, lo ultimo guardado arriba— y esta
+    pantalla no reordenaba a proposito: un `.sort` aca habria sido un segundo
+    criterio compitiendo con el primero.
+
+    Ahora el criterio es **una eleccion de quien mira**, y la aplica la funcion
+    pura: `recent` sigue siendo el default —el mismo orden de siempre, asi que
+    abrir la coleccion se ve igual que antes— y `manual` y `priority` estan a un
+    toque. Esta pantalla no ordena por su cuenta; solo le pasa a `useBookmarkView`
+    la lista que la cache trajo.
+
+    Y no arma una lista de "items": lo que cada fila sabe de si misma lo decide
+    `LinkRow`, que es **la misma fila** que pintan la lista y el inbox.
+  */
+
+  /*
+    Todo lo que la coleccion tiene, hechos incluidos, en `position` ascendente.
+
+    Es el orden manual **de la coleccion** y no el de la mitad visible: el mismo
+    motivo que `list/[listId].tsx` escribe para las tareas. Una fila movida por
+    encima de otra que ya esta hecha renumera las dos, y si la hecha no estuviera
+    en la hoja el numero que se escribe no corresponderia al sitio donde se solto.
+  */
+  const ordenManual = useMemo(() => sortBookmarks(todos, "manual"), [todos]);
+
+  /*
+    Mover una fila de la hoja, **como desplazamiento y no como destino**: la hoja
+    ya sabe donde se solto y donde estaba, y aca se renumera el orden que resulta.
+
+    Las posiciones nuevas son `indice + 1` sobre el orden de la hoja, y solo se
+    escriben las filas que cambian de numero: `saveContentOrder` guarda la fila
+    que ya estaba en la cache con el numero nuevo, y mandarle las que no cambiaron
+    seria una operacion por fila para escribir lo mismo.
+
+    ------------------------------------------------------------------
+    Y POR QUE LA BASE SALE DE UN REF Y NO DE `todos`
+    ------------------------------------------------------------------
+
+    Porque la hoja repite la arrastrada de a un paso, **esperando cada uno**, y la
+    cache tarda un render en reflejar lo que se acaba de escribir: `todos` sigue
+    teniendo los numeros de antes. Si el segundo paso mandara esos numeros como
+    base, el servidor veria que el valor que tiene no coincide con el que el
+    cliente creia, lo leeria como un cambio ajeno y devolveria un conflicto por
+    cada fila —un conflicto por paso, por una sola arrastrada—. Asi que la base es
+    lo ultimo que esta hoja escribio, que es exactamente lo que hay en el servidor
+    cuando ese paso llega. Es la misma cuenta que `list/[listId].tsx` lleva en
+    `posiciones`.
+  */
+  const posicionesDeLaHoja = useRef<Map<string, number> | null>(null);
+  useEffect(() => {
+    // Una apertura nueva empieza sin nada escrito: el mapa es de esta hoja.
+    if (reordenAbierto) posicionesDeLaHoja.current = null;
+  }, [reordenAbierto]);
+
+  const moverDesdeLaHoja = useCallback(
+    async (id: string, delta: number, ordenActual: string[]) => {
+      const desde = ordenActual.indexOf(id);
+      const hasta = desde + delta;
+      if (desde < 0 || delta === 0 || hasta < 0 || hasta >= ordenActual.length) return;
+
+      const ordenNuevo = [...ordenActual];
+      ordenNuevo.splice(desde, 1);
+      ordenNuevo.splice(hasta, 0, id);
+
+      const antes =
+        posicionesDeLaHoja.current ??
+        new Map(todos.map((bookmark) => [bookmark.id, bookmark.position]));
+      const filas: ContentRow[] = [];
+      ordenNuevo.forEach((idFila, indice) => {
+        const bookmark = todos.find((item) => item.id === idFila);
+        if (!bookmark) return;
+        filas.push({ ...toRow.bookmark(bookmark), position: indice + 1 });
+      });
+
+      const cambiadas = filas.filter((fila) => antes.get(fila.id) !== fila.position);
+      if (cambiadas.length === 0) return;
+      await saveContentOrder(cambiadas, antes);
+      posicionesDeLaHoja.current = new Map(filas.map((fila) => [fila.id, fila.position]));
+    },
+    [todos],
+  );
 
   /*
     Borrar la coleccion desde su propio menu deja la pantalla sin lo que estaba
@@ -210,16 +359,15 @@ export default function CollectionScreen() {
     if (existio.current) router.back();
   }, [coleccion, router]);
 
-  /*
-    El orden lo pone el hook (`updatedAt desc`: lo ultimo guardado arriba, que es
-    "leer despues"). Esta pantalla no reordena: un `.sort` aca seria un segundo
-    criterio compitiendo con el primero, y el molde tampoco ordena.
-
-    Y no arma una lista de "items": lo que cada fila sabe de si misma lo decide
-    `LinkRow`, que es **la misma fila** que pintan la lista y el inbox.
-  */
-
   if (isLoading) return <View style={{ flex: 1 }} />;
+
+  /*
+    Que vacio toca: el de siempre cuando la coleccion no tiene nada, y uno propio
+    cuando lo que hay esta todo hecho y escondido. Comparten pantalla pero no
+    significado —"no tenes nada" y "terminaste" son contrarios— y por eso la
+    decision esta en `bookmarksEmptyKind` y no en un ternario aca.
+  */
+  const vacio = bookmarksEmptyKind(bookmarks.length, showDone ? 0 : ocultos);
 
   return (
     <Screen
@@ -234,7 +382,7 @@ export default function CollectionScreen() {
           : null
       }
     >
-      {bookmarks.length === 0 ? (
+      {vacio === "empty" ? (
         /*
           El vacio dice lo mismo que la lista de la que esta pantalla viene: es la
           misma lista de enlaces, con las mismas palabras. `collections.empty` —"Sin
@@ -246,8 +394,30 @@ export default function CollectionScreen() {
           title={t("bookmarks.empty.title")}
           description={t("bookmarks.empty.body")}
         />
+      ) : vacio === "all-done" ? (
+        /*
+          El segundo vacio, y el que no se puede reusar: aca hay enlaces, lo que
+          pasa es que estan hechos y la vista los esconde. Decir "no hay nada" en
+          este estado borra el trabajo de haberlos leido.
+        */
+        <EmptyState
+          icon="checkmark-done-outline"
+          title={t("bookmarks.allDone.title")}
+          description={t("bookmarks.allDone.body")}
+        />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
+          {/*
+            El contador de lo que se esta escondiendo, **junto a la lista y no en la
+            cabecera**: tiene que seguir al listado, y la cabecera solo se redibuja
+            cuando se lo piden sus dependencias. Sin el, una coleccion de cinco
+            enlaces que muestra dos parece una coleccion de dos.
+          */}
+          {!showDone && ocultos > 0 ? (
+            <AppText variant="caption" tone="muted">
+              {t(pluralKey("bookmarks.hiddenDone", ocultos), { count: ocultos })}
+            </AppText>
+          ) : null}
           {bookmarks.map((bookmark) => (
             <LinkRow
               key={bookmark.id}
@@ -260,10 +430,120 @@ export default function CollectionScreen() {
                 })
               }
               onMenu={() => setEnlaceConMenu(bookmark)}
+              /*
+                Marcar escribe en la cache y encola, y la fila no toca el almacen:
+                lo unico que hace es decir que se pulso. Con `showDone` apagado, el
+                enlace sale de la lista en el siguiente render, que es lo que dice
+                "esto ya esta leido".
+              */
+              onToggleDone={() => void toggleBookmarkDone(bookmark)}
             />
           ))}
         </View>
       )}
+
+      {/*
+        ------------------------------------------------------------------
+        LA VISTA, EN UNA HOJA
+        ------------------------------------------------------------------
+
+        El embudo abre las dos preguntas de la vista y las deja juntas: que se ve
+        —"Mostrar hechos", con cuantos estan ocultos— y en que orden. El criterio de
+        orden va en el encabezado de una seccion y no como un tercer modo de un
+        boton de la cabecera: tres criterios en un icono no caben, y el orden es una
+        eleccion, no un estado que se alterna.
+
+        Y "Reordenar" vive aca y no en la cabecera por lo que dice el spec: ya hay un
+        boton de tres puntitos arriba, y dos iconos sin texto en una cabecera de
+        movil son dos iconos que nadie distingue. Aca tiene nombre.
+      */}
+      <Sheet
+        visible={filtrosAbiertos}
+        onClose={() => setFiltrosAbiertos(false)}
+        title={t("bookmarks.filters")}
+      >
+        <SheetOptions
+          options={[
+            {
+              key: "hechos",
+              label: t("bookmarks.showDone"),
+              icon: "eye-outline",
+              selected: showDone,
+              description:
+                !showDone && ocultos > 0
+                  ? t(pluralKey("bookmarks.hiddenDone", ocultos), { count: ocultos })
+                  : undefined,
+              onPress: () => setShowDone(!showDone),
+            },
+          ]}
+        />
+
+        <View style={{ marginTop: theme.spacing.md, gap: theme.spacing.xs }}>
+          <AppText variant="caption" tone="subtle">
+            {t("content.sort.title")}
+          </AppText>
+          <SheetOptions
+            options={[
+              {
+                key: "recent",
+                label: t("order.updated_desc"),
+                selected: sort === "recent",
+                onPress: () => setSort("recent"),
+              },
+              {
+                key: "manual",
+                label: t("order.manual"),
+                selected: sort === "manual",
+                onPress: () => setSort("manual"),
+              },
+              {
+                key: "priority",
+                label: t("order.priority"),
+                selected: sort === "priority",
+                onPress: () => setSort("priority"),
+              },
+            ]}
+          />
+        </View>
+
+        <View style={{ marginTop: theme.spacing.md, gap: theme.spacing.xs }}>
+          <AppText variant="caption" tone="subtle">
+            {t("order.manual")}
+          </AppText>
+          <SheetOptions
+            options={[
+              {
+                key: "reordenar",
+                label: t("order.reorder"),
+                description: t("order.reorderHint"),
+                icon: "reorder-two-outline",
+                onPress: () => {
+                  setFiltrosAbiertos(false);
+                  setReordenAbierto(true);
+                },
+              },
+            ]}
+          />
+        </View>
+      </Sheet>
+
+      {/*
+        El orden a mano, en su hoja con un asa por fila, y **sobre toda la
+        coleccion**: los hechos van en la lista aunque la lista los esconda, porque
+        el orden manual es una propiedad de la coleccion y no de la mitad visible.
+      */}
+      <ReorderSheet
+        open={reordenAbierto}
+        onClose={() => setReordenAbierto(false)}
+        title={t("order.reorder")}
+        hint={t("order.reorderHint")}
+        rows={ordenManual.map((bookmark) => ({
+          id: bookmark.id,
+          title: tituloDeBookmark(bookmark),
+        }))}
+        onMove={moverDesdeLaHoja}
+      />
+
       {/*
         ------------------------------------------------------------------
         DOS HOJAS, UNA IMPLEMENTACION

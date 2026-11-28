@@ -4,6 +4,7 @@ import type { Bookmark } from '@orbit-hub/contracts';
 
 import {
   applyBookmarkFilters,
+  bookmarksEmptyKind,
   readBookmarkFromRow,
   selectUnclassifiedBookmarks,
   sortBookmarks,
@@ -254,6 +255,14 @@ describe('estado y orden', () => {
     const leido = withBookmarkDefaults({ ...BASE, completed: undefined, priority: undefined });
     expect(leido.completed).toBe(false);
     expect(leido.priority).toBe('none');
+  });
+});
+
+describe('bookmarksEmptyKind', () => {
+  it('distingue "no hay nada" de "esta todo hecho"', () => {
+    expect(bookmarksEmptyKind(0, 0)).toBe('empty');
+    expect(bookmarksEmptyKind(0, 3)).toBe('all-done');
+    expect(bookmarksEmptyKind(2, 3)).toBe('none');
   });
 });
 

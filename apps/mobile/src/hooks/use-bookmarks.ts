@@ -182,6 +182,23 @@ export function sortBookmarks(
   }
 }
 
+/**
+ * Que vacio toca, cuando no se ve ningun enlace.
+ *
+ * Existe porque "no hay nada" y "esta todo hecho" son dos estados distintos y
+ * solo uno de ellos es el final de la lista: reusar el mismo vacio convierte
+ * "terminaste" en "no tenes nada", que es exactamente lo contrario. La pantalla
+ * le pasa lo que ve y lo que esta escondiendo; el criterio vive aca, en una
+ * funcion pura, para que se pueda comprobar sin montar nada.
+ */
+export function bookmarksEmptyKind(
+  visibleCount: number,
+  hiddenDoneCount: number,
+): "none" | "empty" | "all-done" {
+  if (visibleCount > 0) return "none";
+  return hiddenDoneCount > 0 ? "all-done" : "empty";
+}
+
 export function useBookmarks(filters: BookmarkFilters = {}) {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [isLoading, setIsLoading] = useState(true);
