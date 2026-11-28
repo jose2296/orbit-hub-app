@@ -137,9 +137,10 @@ export async function updateBookmarkAction(
  * de los cambios tiene que seguir sin imports de ejecucion para que su test no
  * arrastre el motor offline.
  *
- * Toma el `Bookmark` entero y no un id porque el estado nuevo sale del que se
- * esta mirando, y la `version` del que se esta mirando es la base correcta para
- * el update.
+ * Toma el `Bookmark` entero y no un id porque lo unico que necesita leer es su
+ * `completed`, y el que se esta mirando es el que tiene el estado que el toque
+ * acaba de cambiar. La `version` que viaja aqui es inerte: `localUpdate` la lee
+ * de la cache, no de este input.
  */
 export async function toggleBookmarkDone(bookmark: Bookmark): Promise<void> {
   await updateBookmarkAction({

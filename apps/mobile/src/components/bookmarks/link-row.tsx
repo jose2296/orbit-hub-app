@@ -9,6 +9,7 @@ import { ANCHO_RESERVADO, MenuButton } from "@/components/ui/menu-button";
 import { SwipeRow, type SwipeRowGuard } from "@/components/ui/swipe-row";
 import { useTranslation } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
+import { doneToggleLabel } from "@/lib/bookmarks/labels";
 import { PRIORITY_ICON, PRIORITY_TONE } from "@/lib/lists/item-presentation";
 import { hostDe, tituloDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
@@ -131,9 +132,21 @@ export function LinkRow({
           testID={`${testID}-done`}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: bookmark.completed }}
-          accessibilityLabel={t("bookmarks.markDone")}
+          /*
+            El verbo se invierte con el estado y la fila se nombra: `doneToggleLabel`
+            decide las dos cosas, y su test las fija. Una etiqueta fija anunciaria
+            "marcar" sobre un control que desmarca, y N filas compartirian el mismo
+            nombre en una lista larga.
+          */
+          accessibilityLabel={doneToggleLabel(bookmark.completed, titulo, t)}
           onPress={onToggleDone}
           hitSlop={theme.spacing.xs}
+          style={{
+            minWidth: TOQUE_MINIMO,
+            minHeight: TOQUE_MINIMO,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
           <Ionicons
             name={bookmark.completed ? "checkmark-circle" : "ellipse-outline"}
@@ -257,3 +270,13 @@ const COLOR_ESTADO: Record<BookmarkExtractionState, (theme: Theme) => string> = 
   metadata_only: (theme) => theme.colors.info,
   failed: (theme) => theme.colors.danger,
 };
+
+/**
+ * El lado minimo del area de toque del control de estado.
+ *
+ * 44 y no un token: la escala de espaciado no tiene ese valor (`xxl` es 32 y
+ * `xxxl` 48), y 44 es el minimo que se recomienda para un dedo. El glifo sigue
+ * midiendo 20: crece la caja del `Pressable`, no el dibujo, asi que la fila no
+ * engorda y el toque deja de caer al lado.
+ */
+const TOQUE_MINIMO = 44;

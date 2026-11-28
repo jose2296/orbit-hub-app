@@ -68,7 +68,8 @@ export interface ListRowProps {
    *
    * A bookmark that has already been read paints its title muted, and the row is
    * the one that draws it. Defaults to the theme's text colour, so every other
-   * caller keeps the title it had.
+   * caller keeps the title it had. `destructive` wins over it: a destructive row
+   * paints `danger` and ignores the tone.
    */
   titleTone?: TextTone;
   subtitle?: string;
