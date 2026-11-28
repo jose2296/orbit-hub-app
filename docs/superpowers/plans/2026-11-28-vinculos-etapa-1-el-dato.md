@@ -249,7 +249,7 @@ export const links = pgTable(
 );
 ```
 
-`from_type`/`to_type` en `varchar(16)` porque el más largo es `list_item` (9): un contrato más ancho que su columna falla en el `INSERT`.
+`from_type`/`to_type` en `varchar(16)` porque el más largo es `collection` (10), no `list_item` (9): un contrato más ancho que su columna falla en el `INSERT`, y escribir el máximo equivocado es cómo se achica la columna de más algún día.
 
 - [ ] **Step 4: Generate the migration**
 
