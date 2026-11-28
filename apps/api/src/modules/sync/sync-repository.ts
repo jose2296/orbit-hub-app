@@ -1408,6 +1408,63 @@ export class SyncRepository {
       }
     }
 
+    /*
+      Vinculos, en la misma forma que los bookmarks y con una rama mas.
+
+      El filtro es el de siempre --los espacios donde la persona es miembro, mas
+      los que le entregaron entero-- y ademas `ownerId`, pero **solo cuando la
+      fila no tiene espacio**. Sin esa rama el vinculo personal existe en la base
+      y no llega nunca, ni a quien lo creo: un bookmark sin asignar se resuelve
+      por su duenio y un vinculo personal tiene que resolverse igual, porque su
+      espacio es `null` por la misma razon.
+
+      Lo que **no** se hace es abrir el filtro a cualquier fila cuyo `ownerId`
+      coincida: un vinculo de un espacio conserva `ownerId` en `null` (lo escribe
+      asi el push), y si algun dia dejara de serlo, la pertenencia al espacio
+      seguiria siendo la que decide quien lo ve.
+
+      Limite conocido, el mismo que tiene toda entidad que cambia de espacio: el
+      pull filtra por el `workspaceId` actual de la fila, asi que un dispositivo
+      que ya tenia cacheado un vinculo en un espacio que la fila dejo de
+      pertenecer lo conserva hasta que algo lo borre. No se arregla aqui.
+    */
+    if (changes.length < input.limit) {
+      const linkChanges = await db
+        .select({ row: links })
+        .from(links)
+        .where(
+          and(
+            or(
+              inArray(links.workspaceId, memberWorkspaceIds),
+              inArray(links.workspaceId, espaciosConcedidos),
+              and(isNull(links.workspaceId), eq(links.ownerId, input.userId)),
+            ),
+            gt(links.updatedAt, after),
+          ),
+        )
+        .orderBy(asc(links.updatedAt))
+        .limit(input.limit - changes.length);
+
+      for (const row of linkChanges) {
+        changes.push({
+          entity: 'link',
+          record: {
+            ...(row.row as Record<string, unknown>),
+            // Sin espacio no hay rol que calcular: es del duenio y de nadie mas.
+            ...(row.row.workspaceId === null
+              ? { role: 'owner' as const, shared: false }
+              : this.accesoDe({
+                  workspaceId: row.row.workspaceId,
+                  rolesPorEspacio,
+                  cadenas,
+                  carpetasConcedidas: carpetasConcedidasEn,
+                })),
+          },
+        });
+        remember(row.row.updatedAt);
+      }
+    }
+
     if (changes.length < input.limit) {
       // The journal is the account's own, like the dashboard: no membership is
       // involved, so the only filter is the owner.

@@ -239,6 +239,43 @@ async function filasDelPar(punta: Punta) {
     .where(eq(links.pairKey, pairKeyOf(punta.fromType, punta.fromId, punta.toType, punta.toId)));
 }
 
+/**
+ * Los cambios de un pull entero, sin cursor.
+ *
+ * `limit` alto a proposito: estos escenarios arman un espacio con dos o tres
+ * filas, y un cupo chico partiria el pull en dos paginas y el test miraria la
+ * primera nada mas. El cupo real no es lo que se esta vigilando.
+ */
+async function pull(user: TestUser) {
+  const response = await api.post('/sync/pull', { cursor: null, limit: 200 }, user.accessToken);
+  expect(response.status).toBe(200);
+  return response.body.data.changes as {
+    entity: string;
+    record: Record<string, unknown> & { id: string };
+  }[];
+}
+
+/**
+ * Los cambios de `link` que ve una persona que no es la duenia del contenido.
+ *
+ * Se invita antes de tirar del pull, y no se usa una cuenta cualquiera: alguien
+ * sin acceso al espacio no veria **nada**, y el test del vinculo personal
+ * pasaria por la razon equivocada --por no ser miembro, no por ser personal--.
+ * La distincion es todo el punto del caso.
+ */
+async function pullComoOtraPersona(duenio: TestUser, workspaceId: string) {
+  const otra = await createVerifiedUser(api);
+  await invitar(duenio, workspaceId, otra, 'editor');
+  return (await pull(otra)).filter((cambio) => cambio.entity === 'link');
+}
+
+/** Los cambios de `link` que ve un miembro del espacio. */
+async function pullComoMiembro(duenio: TestUser, workspaceId: string) {
+  const miembro = await createVerifiedUser(api);
+  await invitar(duenio, workspaceId, miembro, 'viewer');
+  return (await pull(miembro)).filter((cambio) => cambio.entity === 'link');
+}
+
 /** Las filas vivas de un espacio: lo que el pull de la Task 4 va a traer. */
 async function linksVivosDelEspacio(workspaceId: string) {
   const { db } = await getDatabase();
@@ -967,3 +1004,111 @@ describe('la pertenencia del vinculo sigue a la de sus puntas', () => {
     ).toHaveLength(0);
   });
 });
+
+describe('el pull entrega los vinculos', () => {
+  it('el vinculo de un espacio llega a cualquier miembro', async () => {
+    // La mitad que faltaba: la escritura guardo la fila (Task 3) y el pull no la
+    // proyectaba, asi que el otro movil nunca se enteraba del vinculo. El
+    // miembro es `viewer` a proposito: leer un vinculo no exige poder escribir
+    // uno, y la proyeccion tiene que servirle igual.
+    const { workspaceId, noteId, itemId, duenio } = await notaYTarea();
+    await enlazarAplicado(duenio, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+
+    const deUnMiembro = await pullComoMiembro(duenio, workspaceId);
+
+    expect(deUnMiembro).toHaveLength(1);
+    expect(deUnMiembro[0]?.record).toMatchObject({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      workspaceId,
+      // Miembro de un espacio ajeno al contenido: lo ve porque esta en el
+      // espacio, y no porque se lo hayan compartido aparte.
+      role: 'viewer',
+      shared: false,
+    });
+  });
+
+  it('el vinculo personal no aparece en el pull de otra persona', async () => {
+    // El vinculo personal tiene una punta en el espacio, pero la fila no: si el
+    // bloque filtrara solo por el espacio de las puntas, cada miembro aprenderia
+    // el id y el tipo del bookmark privado de quien lo creo.
+    const { workspaceId, noteId, actor } = await notaYTarea();
+    const bookmarkId = await bookmarkSinEspacio(actor);
+    await enlazarAplicado(actor, {
+      fromType: 'bookmark',
+      fromId: bookmarkId,
+      toType: 'note',
+      toId: noteId,
+    });
+
+    const deOtra = await pullComoOtraPersona(actor, workspaceId);
+
+    expect(deOtra).toEqual([]);
+  });
+
+  it('el vinculo personal si llega a su duenio', async () => {
+    // La otra cara del filtro, y la que lo justifica: sin la rama del duenio el
+    // vinculo personal existe en la base y no llega nunca, ni a quien lo creo.
+    // El `ownerId` solo se escribe cuando no hay espacio, asi que el `OR` se
+    // apoya en esa columna y no en el espacio de las puntas.
+    const { noteId, actor } = await notaYTarea();
+    const bookmarkId = await bookmarkSinEspacio(actor);
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'bookmark',
+      fromId: bookmarkId,
+      toType: 'note',
+      toId: noteId,
+    });
+
+    const mios = (await pull(actor)).filter((cambio) => cambio.entity === 'link');
+
+    expect(mios).toHaveLength(1);
+    expect(mios[0]?.record).toMatchObject({
+      id: enlace.id,
+      workspaceId: null,
+      ownerId: actor.userId,
+      // Sin espacio no hay rol de nadie que calcular: es del duenio y de nadie
+      // mas, igual que un bookmark sin asignar.
+      role: 'owner',
+      shared: false,
+    });
+  });
+
+  it('un vinculo borrado llega como tombstone', async () => {
+    // Borrar un vinculo es un cambio de fila, no una desaparicion: el
+    // dispositivo que ya lo tiene cacheado necesita que se lo digan, porque el
+    // pull filtra por cursor y una fila que deja de aparecer no borra nada.
+    const { workspaceId, noteId, itemId, duenio } = await notaYTarea();
+    const enlace = await enlazarAplicado(duenio, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+
+    const borrado = await push(duenio, [
+      operation({ entity: 'link', kind: 'delete', entityId: enlace.id, baseVersion: enlace.version }),
+    ]);
+    expect(borrado.body.data.results[0].status).toBe('applied');
+
+    const cambios = await pull(duenio);
+    const link = cambios.find((cambio) => cambio.entity === 'link');
+
+    expect(link).toBeDefined();
+    expect(link?.record['id']).toBe(enlace.id);
+    // La lapida conserva la pertenencia: se borra el vinculo, no el espacio del
+    // que era, y el dispositivo tiene que poder ubicar la fila que va a quitar.
+    expect(link?.record['workspaceId']).toBe(workspaceId);
+    // `toBeDefined` antes: `not.toBeNull()` tambien pasaria con `undefined`, y
+    // un bloque que no proyectara nada daria el test por bueno.
+    expect(link?.record['deletedAt']).toBeTruthy();
+  });
+});
+
