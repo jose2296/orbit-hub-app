@@ -11,35 +11,39 @@ import { puedeEscribir } from "../src/lib/bookmarks/writability";
  */
 describe("puedeEscribir", () => {
   it("un dueno y un editor escriben su enlace", () => {
-    expect(puedeEscribir({ role: "owner", shared: false, workspaceId: "w1" })).toBe(true);
-    expect(puedeEscribir({ role: "editor", shared: false, workspaceId: "w1" })).toBe(true);
+    expect(puedeEscribir({ role: "owner", shared: false })).toBe(true);
+    expect(puedeEscribir({ role: "editor", shared: false })).toBe(true);
   });
 
-  it("un bookmark personal es escribible: solo llega a su dueno", () => {
+  it("un bookmark personal llega del pull como owner, y por eso se escribe", () => {
     /*
       ------------------------------------------------------------------
-      POR QUE `workspaceId: null` GANA ANTES QUE EL ROL
+      LO QUE LLEGA, NO LO QUE SE ADIVINA
       ------------------------------------------------------------------
 
-      Un enlace sin espacio se proyecta como `viewer` porque `accessOf` no tiene
-      membresia que leer, pero eso no es una decision sobre el permiso: es un
-      campo que el servidor no puede calcular. El pull lo filtra por `ownerId` y
-      el push lo acepta por `assertOwnsUnassigned`, asi que el unico que lo ve es
-      su dueno. Leer ese `viewer` como "solo lectura" dejaba el control sin
-      dibujar justo en "sin clasificar", que es donde viven estos enlaces.
+      Un enlace sin espacio no se proyecta como `viewer`: en
+      `sync-repository.ts`, la rama de `workspaceId === null` del pull responde
+      `role: "owner"` y `shared: false`, porque no hay membresia que calcular y
+      la fila solo le llega a su dueno. El push lo autoriza con
+      `assertOwnsUnassigned`.
+
+      Esta prueba fija esa proyeccion en la forma en que la consume la regla: si
+      algun dia el pull devolviera `viewer` para un enlace personal, la firma no
+      cambiaria y el fallo se veria en el servidor, no aqui. Por eso se afirma el
+      rol que la proyeccion entrega, y no un `workspaceId` que la funcion no lee.
     */
-    expect(puedeEscribir({ role: "viewer", shared: false, workspaceId: null })).toBe(true);
+    expect(puedeEscribir({ role: "owner", shared: false })).toBe(true);
   });
 
-  it("un viewer de un espacio no escribe: el servidor rechazaria la operacion", () => {
-    expect(puedeEscribir({ role: "viewer", shared: false, workspaceId: "w1" })).toBe(false);
+  it("un viewer no escribe: el servidor rechazaria la operacion", () => {
+    expect(puedeEscribir({ role: "viewer", shared: false })).toBe(false);
   });
 
   it("un enlace compartido conmigo tampoco: la regla es la de `move`", () => {
     // `shared` dice que el enlace es de otra persona, y reordenarlo o marcar su
     // estado no es editarlo, es escribir en lo que no es tuyo. La misma razon
     // por la que `ACCIONES.move` no se ofrece.
-    expect(puedeEscribir({ role: "editor", shared: true, workspaceId: "w1" })).toBe(false);
-    expect(puedeEscribir({ role: "owner", shared: true, workspaceId: "w1" })).toBe(false);
+    expect(puedeEscribir({ role: "editor", shared: true })).toBe(false);
+    expect(puedeEscribir({ role: "owner", shared: true })).toBe(false);
   });
 });

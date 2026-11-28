@@ -32,19 +32,7 @@ function ctx(
 ): MenuContext {
   return {
     kind,
-    entity: {
-      id: "x",
-      title: "Algo",
-      role: "owner",
-      shared: false,
-      // El unico kind que comprueba el espacio antes de ofrecer una fila es
-      // `bookmark`: `priority` pregunta `puedeEscribir`, y esa regla distingue un
-      // enlace personal (`null`) de uno de un espacio. El esqueleto lo declara
-      // como un enlace de un espacio propio, que es el caso que estas pruebas
-      // quieren ver ofrecido.
-      ...(kind === "bookmark" ? { workspaceId: "w1" } : {}),
-      ...sobre,
-    },
+    entity: { id: "x", title: "Algo", role: "owner", shared: false, ...sobre },
     caps,
   };
 }

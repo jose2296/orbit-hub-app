@@ -24,21 +24,21 @@ import type { Bookmark } from "@orbit-hub/contracts";
  * conmigo se lee, pero no se reordena ni se le cambia la urgencia.
  *
  * ------------------------------------------------------------------
- * Y POR QUE UN ENLACE SIN ESPACIO SE ESCRIBE AUNQUE DIGA `viewer`
+ * POR QUE UN ENLACE PERSONAL NO ES UN CASO ESPECIAL
  * ------------------------------------------------------------------
  *
- * Porque ese `viewer` no es un permiso, es un campo que el servidor no puede
- * calcular: `accessOf` necesita una membresia que leer y un bookmark sin
- * `workspaceId` no tiene ninguna. Lo que si hay es un `ownerId`, el pull filtra
- * por el y el push lo comprueba con `assertOwnsUnassigned`, asi que el enlace
- * solo llega al aparato de su dueno. Leer ese rol como "solo lectura" dejaba el
- * control sin dibujar justo en "sin clasificar", que es donde viven estos
- * enlaces, y la escritura que la pantalla no ofrecia era una que el servidor
- * aceptaba.
+ * Porque no hace falta: el pull ya lo proyecta como `owner`. En
+ * `sync-repository.ts`, cuando `workspaceId` es `null`, la fila sale con
+ * `role: "owner"` y `shared: false` —no hay membresia que calcular y el enlace
+ * solo llega al aparato de su dueno—, y el push lo autoriza con
+ * `assertOwnsUnassigned`. Asi que esta funcion ya lo daba por escribible, y un
+ * `if (workspaceId === null)` aqui seria una segunda respuesta a una pregunta
+ * que la proyeccion contesta sola.
+ *
+ * Lo que faltaba era otra cosa: una pantalla que no pasaba `onToggleDone` a la
+ * fila, y sin esa prop no se dibuja el control. La regla no dibuja nada; quien
+ * monta la fila decide si la ofrece.
  */
-export function puedeEscribir(
-  bookmark: Pick<Bookmark, "role" | "shared" | "workspaceId">,
-): boolean {
-  if (bookmark.workspaceId === null) return true;
+export function puedeEscribir(bookmark: Pick<Bookmark, "role" | "shared">): boolean {
   return !bookmark.shared && bookmark.role !== "viewer";
 }
