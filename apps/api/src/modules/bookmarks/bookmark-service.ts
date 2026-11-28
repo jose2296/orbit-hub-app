@@ -35,6 +35,8 @@ function toBookmark(row: BookmarkRow, role: MembershipRoleName): Bookmark {
     extractionError: row.extractionError,
     tags: row.tags ?? [],
     position: row.position,
+    completed: row.completed,
+    priority: row.priority,
     role,
     shared: false,
     version: row.version,

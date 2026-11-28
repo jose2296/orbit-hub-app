@@ -51,6 +51,15 @@ const LISTA = "src/app/(app)/bookmarks.tsx";
 /** Donde vive la normalizacion de una coleccion, y la unica que la aplica. */
 const COLECCION_LIB = "src/components/menus/coleccion.ts";
 
+/**
+ * El control de la vista de enlaces —el embudo de la cabecera y la hoja que abre,
+ * con su contador—, que la coleccion comparte con el inbox.
+ *
+ * Se nombra aca porque el guard del contador tiene que mirar **donde esta** la
+ * frase: desde la tarea 6 no se escribe en la pantalla.
+ */
+const CONTROL_DE_LA_VISTA = "src/components/bookmarks/bookmark-view-sheet.tsx";
+
 /** La cabecera de la pila, que declara las pantallas con nombre de datos. */
 const LAYOUT = "src/app/(app)/_layout.tsx";
 
@@ -199,12 +208,95 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     // que son el modelo: un boton de tres puntitos que abre el menu de nada es un
     // boton sin destino. Y las dependencias del slot se declaran, porque sin ellas
     // el header no se redibuja cuando el nombre de la coleccion cambia.
+    //
+    // La lista lleva **todo lo que el header pinta**, y no solo lo que lo abre: el
+    // embudo de al lado anuncia en su nombre accesible el contador de lo que la
+    // vista esconde, asi que `ocultos` y `showDone` tambien estan. Un valor que se
+    // pinta y no esta en esta lista es un header que se queda con el numero de la
+    // vez anterior —y que un lector de pantalla sigue anunciando—.
     const fuente = codigo();
 
     expect(fuente).toMatch(
-      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t\],/,
+      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t, ocultos, showDone\],/,
     );
     expect(fuente).toContain("setColeccionConMenu(coleccion)");
+  });
+
+  it("el embudo de la cabecera es icono solo, con el conteo en el nombre", () => {
+    /*
+      El numero que dice cuantos enlaces esconde la vista **no cabe** en la cabecera:
+      su lado derecho mide 96 puntos fijos y una etiqueta con el numero lo desborda,
+      dejando el menu de la coleccion fuera de la pantalla. Medido: 430 y 1280 de
+      ancho, las dos veces recortado.
+
+      Por eso el control de la cabecera es el embudo con `iconOnly` —el conteo sigue
+      en su nombre accesible— y el numero **visible** es la franja sobre la lista,
+      que el guard de abajo comprueba. Las dos frases viven en el control compartido
+      con el inbox (`bookmark-view-sheet.tsx`), no en la pantalla.
+    */
+    const control = sinComentarios(src(CONTROL_DE_LA_VISTA));
+    const boton =
+      control.match(/export function BookmarkFilterButton\([\s\S]*?\n\}\n/)?.[0] ?? "";
+
+    expect(codigo()).toContain("<BookmarkFilterButton");
+    expect(codigo()).toContain("<BookmarkViewSheet");
+    expect(boton, "el embudo no se encontro: cambio de forma").not.toBe("");
+    // `iconOnly` **dentro** del boton: en otro sitio del archivo no pinta nada.
+    expect(boton).toContain("iconOnly");
+    // Y el conteo no se pierde: viaja en el nombre accesible.
+    expect(control).toMatch(/pluralKey\("bookmarks\.filtersHidden", ocultos\)/);
+    // La hoja conserva el suyo, con las palabras enteras: es la que explica que se
+    // esta escondiendo y donde se enciende.
+    expect(control).toMatch(/pluralKey\("bookmarks\.hiddenDone", hiddenDone\)/);
+  });
+
+  it("el conteo visible es una franja sobre la lista, y no un texto suelto", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD NO ALCANZA CON "CONTIENE LA CADENA"
+      ------------------------------------------------------------------
+
+      Porque lo que puede romperse no es que la franja exista, es **cuando** existe:
+      montada sin condicion le dice "2 hechos ocultos" a quien los esta viendo, y
+      ese numero es una mentira tranquila que nadie nota. Asi que se afirma la
+      condicion entera —hay ocultos y no se estan mostrando— como expresion, que es
+      lo que hace que montarla suelta falle.
+    */
+    const fuente = codigo();
+
+    expect(fuente).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    // Y que abre la misma hoja: una franja que cuenta y no lleva a ningun lado es
+    // un numero sin salida.
+    expect(fuente).toMatch(
+      /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,
+    );
+    expect(fuente).toContain('testID="collection-hidden-strip"');
+  });
+
+  it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD EXISTE
+      ------------------------------------------------------------------
+
+      `useBookmarkView` es el cableado compartido con el inbox: filtro de hechos,
+      tres criterios y preferencia del aparato. Una pantalla que compusiera
+      `applyBookmarkFilters` y `sortBookmarks` por su cuenta seria una segunda
+      copia de esas tres decisiones, y la copia que se olvida de una se ve igual
+      que la que funciona: la lista sale, solo que con otro orden.
+
+      Se afirma **la llamada** y la ausencia de las dos funciones, porque fallar
+      en cualquiera de las dos mitades deja la pantalla con su propio criterio.
+    */
+    const fuente = codigo();
+
+    expect(fuente).toMatch(/useBookmarkView\(todos\)/);
+    expect(fuente).not.toContain("applyBookmarkFilters");
+    expect(fuente).not.toContain("sortBookmarks");
+    expect(fuente).not.toContain("readShowDonePreference");
+    expect(fuente).not.toContain("saveShowDonePreference");
+    expect(fuente).not.toContain("readSortPreference");
+    expect(fuente).not.toContain("saveSortPreference");
   });
 
   it("el nombre de la cabecera es el de la coleccion, y no una regla escrita aca", () => {
@@ -509,6 +601,12 @@ describe("la lista de enlaces es la de T4, con su menu de fila", () => {
     expect(fuente).not.toContain("CLAVE_ESTADO");
     expect(fuente).not.toContain("COLOR_ESTADO");
     expect(fuente).not.toContain("ANCHO_RESERVADO");
+  });
+
+  it("la casilla de estado solo se ofrece si el enlace se puede escribir", () => {
+    // La misma guarda que la lista y que el lector: el viewer no recibe un
+    // control cuya escritura el servidor rechaza al sincronizar.
+    expect(codigo()).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
   });
 
   it("y el nombre de un enlace sale del archivo que tiene la regla", () => {

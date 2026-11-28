@@ -346,6 +346,49 @@ describe("las paginas que la hoja monta hoy", () => {
   });
 });
 
+describe("la pagina de prioridad esta montada, y no es un hueco", () => {
+  /*
+    El guard de arriba —"la lista de paginas montadas y los archivos que hay son lo
+    mismo"— comprueba que el id y el archivo existan, y **no** que la hoja los
+    monte: `PAGINAS_MONTADAS` declara `priority` y `priority-page.tsx` esta en el
+    disco con el id y el archivo coincidiendo, mientras la rama de la pagina se
+    puede borrar sin que nada se ponga rojo. Es exactamente el fallo que el
+    comentario de `paginas.ts` describe tres veces: la fila abre una pagina sin
+    cuerpo, y desde el menu se ve igual que una fila que no esta.
+
+    Se lee **sin comentarios** porque los bloques de la hoja nombran `PriorityPage`
+    en su prosa, y un `toContain` sobre el fuente entero pasaria con la rama
+    borrada. Y se recorta el bloque entero —desde `pagina === "priority"` hasta su
+    `) : null}`— para que el `trabajando` que se busca sea el de esta pagina y no el
+    de la de al lado.
+  */
+
+  const bloque = (): string =>
+    sinComentarios(hoja).match(/\{pagina === "priority" \? \(([\s\S]*?)\) : null\}/)?.[1] ?? "";
+
+  it("monta PriorityPage desde la rama de la pagina, y no desde otro sitio", () => {
+    expect(bloque(), "la fila de prioridad abre una pagina sin cuerpo").toContain(
+      "<PriorityPage",
+    );
+  });
+
+  it("le pasa el valor, la eleccion y el reloj de la hoja", () => {
+    // `value` es lo que marca la prioridad elegida; sin el, la pagina se dibuja
+    // con "Ninguna" y el que acaba de elegir "Alta" no lo ve.
+    expect(bloque()).toMatch(/value=\{/);
+    expect(bloque()).toContain("onPick={ponerPrioridad}");
+    // Y `trabajando` es lo que apaga los cuatro botones mientras se escribe: la
+    // hoja corta la segunda escritura y sin esto el segundo toque se pierde mudo.
+    expect(bloque()).toContain("trabajando={trabajando}");
+  });
+
+  it("y la hoja importa el componente, que es lo que hace que la rama compile", () => {
+    expect(hoja).toMatch(
+      /import \{ PriorityPage \} from "\.\/pages\/priority-page"/,
+    );
+  });
+});
+
 describe("la coleccion se maneja con el menu del registro", () => {
   it("lo que la hoja vieja ofrecia, el registro lo ofrece tambien", () => {
     // Paridad minima de la migracion: `collection-menu-sheet.tsx:60-78` tenia

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
-import type { ListItem, Priority, TagColors } from "@orbit-hub/contracts";
+import type { ListItem, TagColors } from "@orbit-hub/contracts";
 
 import { Badge } from "@/components/ui/badge";
 import type { IconName } from "@/components/ui/button";
@@ -10,27 +10,9 @@ import { TagChip } from "@/components/lists/tag-chip";
 import { SwipeRow, type SwipeRowGuard } from "@/components/ui/swipe-row";
 import { AppText } from "@/components/ui/text";
 import { useTranslation } from "@/lib/i18n";
-import { PRIORITY_TONE } from "@/lib/lists/item-presentation";
+import { PRIORITY_ICON, PRIORITY_TONE } from "@/lib/lists/item-presentation";
 import { useTheme } from "@/theme";
 import { useA11yHint } from "@/components/ui/a11y-hint";
-
-/**
- * The glyph each urgency carries in a row, next to the colour.
- *
- * Three shapes that escalate rather than three that are merely different: a ring,
- * a ring with a bang, and a triangle. At ten points the colour is doing half the
- * work — a badge on its own line under a title is small, and two reds at ten
- * points are one red — so the shape is what still says *how* urgent when the
- * colours are not being compared side by side.
- *
- * No `none`: a task with no urgency draws no badge at all, so there is nothing to
- * put a glyph on.
- */
-const PRIORITY_ICON: Record<Exclude<Priority, "none">, IconName> = {
-  low: "remove-circle-outline",
-  medium: "alert-circle-outline",
-  high: "warning",
-};
 
 /**
  * One task row, shared by the pending and the completed sections.

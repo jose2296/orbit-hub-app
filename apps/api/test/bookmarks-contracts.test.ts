@@ -132,4 +132,49 @@ describe('los contratos de bookmarks', () => {
     expect(dataUri.error?.issues[0]?.code).toBe('custom');
     expect(dataUri.error?.issues[0]?.message).toMatch(/url/i);
   });
+
+  it('un bookmark sin completed ni priority arranca pendiente y sin prioridad', () => {
+    const parsed = bookmarkSchema.parse({
+      id: crypto.randomUUID(),
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      workspaceId: crypto.randomUUID(),
+      folderId: null,
+      collectionId: null,
+      url: 'https://example.com/articulo',
+      position: 0,
+      role: 'editor',
+      shared: false,
+    });
+
+    expect(parsed.completed).toBe(false);
+    expect(parsed.priority).toBe('none');
+  });
+
+  it('rechaza una prioridad que no esta en la escala', () => {
+    // Se afirma por donde falla y no por el hecho de que falle: un `toThrow()`
+    // desnudo se come tambien un `role` mal escrito o un `base` roto, y el test
+    // pasaria sin haber mirado la prioridad.
+    const parsed = bookmarkSchema.safeParse({
+      id: crypto.randomUUID(),
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      workspaceId: crypto.randomUUID(),
+      folderId: null,
+      collectionId: null,
+      url: 'https://example.com/articulo',
+      position: 0,
+      role: 'editor',
+      shared: false,
+      priority: 'urgent',
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues).toHaveLength(1);
+    expect(parsed.error?.issues[0]?.path).toEqual(['priority']);
+  });
 });

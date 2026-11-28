@@ -44,8 +44,11 @@ describe("entrar a ver un enlace sin clasificar", () => {
     const adaptador = src(ADAPTADOR);
     expect(adaptador).toMatch(/\.\.\.\(clasificar \? \{ clasificar \} : \{\}\)/);
     // Y el inbox SI lo pasa, que es la pantalla donde clasificar tiene sentido.
+    // (El `enlaceEnElMenu` de la expresion es el mismo enlace derivado de la
+    // lista que alimenta el `ctx`: el guard afirma que el inbox pasa el handler,
+    // no como se llama la variable.)
     const hoja = src(INBOX);
-    expect(hoja).toMatch(/handlersDeBookmark\(\s*menuAbierto,\s*menuAbierto/);
+    expect(hoja).toMatch(/handlersDeBookmark\(\s*enlaceEnElMenu,\s*enlaceEnElMenu/);
   });
 
   it("el copy de clasificar existe en los dos idiomas", () => {

@@ -93,6 +93,8 @@ const BASE: Bookmark = {
   extractionError: null,
   tags: [],
   position: 0,
+  completed: false,
+  priority: "none",
   role: "editor",
   shared: false,
   deletedAt: null,
@@ -233,6 +235,15 @@ describe("el ctx de un enlace sale del contrato, normalizado una sola vez", () =
     expect(ctx?.entity.role).toBe("viewer");
     expect(ctx?.entity.shared).toBe(true);
   });
+
+  it("la prioridad viaja en el ctx, que es de donde la pagina marca la elegida", () => {
+    // `MenuEntity.priority` es opcional porque el registro no conoce el contrato
+    // de ninguna entidad; el unico que lo conoce es este adaptador. Si dejara de
+    // pasarla, la pagina de prioridad se dibujaria siempre con "ninguna" marcada
+    // y la escritura seguiria funcionando: un fallo que no rompe nada.
+    expect(menuCtxDeBookmark(BASE)?.entity.priority).toBe("none");
+    expect(menuCtxDeBookmark({ ...BASE, priority: "high" })?.entity.priority).toBe("high");
+  });
 });
 
 describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", () => {
@@ -255,7 +266,7 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
   const ofrecibles = (): string[] =>
     accionesPara(menuCtxDeBookmark(BASE)!).filter(puedeOfrecerse).map((accion) => accion.id);
 
-  it("hoy son abrir original, renombrar, clasificar, compartir, acceso y eliminar", () => {
+  it("hoy son abrir original, renombrar, clasificar, prioridad, compartir, acceso, mover y eliminar", () => {
     // `share` entra con la T10. No cambio el filtro ni el call site: cambio que
     // `shareNodeTypeSchema` admita `bookmark`, y el registro decide con `nodeTypeDe`.
     // Esta asercion es una fotografia y por eso dice "hoy": la version anterior
@@ -267,7 +278,22 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
     // depende de `caps` sino de un handler que el `ctx` no lleva. Asi que esta
     // fila sale siempre para un bookmark, y es el ADAPTADOR el que decide si la
     // ofrece — que es lo que afirma el test de al lado.
-    expect(ofrecibles()).toEqual(["openOriginal", "rename", "classify", "share", "access", "move", "delete"]);
+    //
+    // `priority` entra con la pagina que la elige (`priority-page.tsx`): la fila
+    // crece para que la lista deje de mostrar una urgencia que nadie podia
+    // cambiar. Va despues de `classify` porque primero se decide donde va el
+    // enlace y despues cuanto corre, y el orden es el de `ORDEN_POR_KIND`, no
+    // uno nuevo de este archivo.
+    expect(ofrecibles()).toEqual([
+      "openOriginal",
+      "rename",
+      "classify",
+      "priority",
+      "share",
+      "access",
+      "move",
+      "delete",
+    ]);
   });
 
   it("acceso se ofrece desde que su pagina existe, y sin tocar el registro", () => {
@@ -316,6 +342,34 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
     expect(ACCIONES.delete?.disponible?.(ajeno)).toBe(false);
     expect(ACCIONES.delete?.motivo?.(ajeno)).toBeTruthy();
   });
+
+  it("la prioridad no se le ofrece a un viewer, y desaparece como `move`", () => {
+    /*
+      Porque escribe: `updateBookmarkAction` guarda en local y encola, y el
+      servidor rechaza con 403 la escritura de quien no puede editar. Con la fila
+      ahi, el viewer veria la pildora moverse y el chip cambiar y el valor no
+      llegaria nunca —o volveria borrado en el pull—.
+
+      Se afirma contra `move`, que es la accion que ya lo hace asi, y no contra una
+      idea del guard: las dos tienen que desaparecer de la lista por el mismo
+      motivo, sin `motivo` que explicar, porque no es "existe y no es tuya" sino
+      "no la puedes hacer".
+    */
+    const mio = menuCtxDeBookmark(BASE)!;
+    const viewer = menuCtxDeBookmark({ ...BASE, role: "viewer" })!;
+    const compartido = menuCtxDeBookmark({ ...BASE, role: "editor", shared: true })!;
+    const ids = accionesPara(viewer).map((accion) => accion.id);
+
+    expect(accionesPara(mio).map((accion) => accion.id)).toContain("priority");
+    expect(ids).not.toContain("priority");
+    expect(ids, "la regla de prioridad es la de move").not.toContain("move");
+
+    // Y lo compartido conmigo tampoco, que es la otra mitad de la regla de
+    // `move`: no es "el rol no alcanza", es "el enlace no es tuyo".
+    const idsCompartido = accionesPara(compartido).map((accion) => accion.id);
+    expect(idsCompartido).not.toContain("priority");
+    expect(idsCompartido).not.toContain("move");
+  });
 });
 
 describe("los handlers escriben con las acciones que ya existen", () => {
@@ -339,8 +393,39 @@ describe("los handlers escriben con las acciones que ya existen", () => {
     });
   });
 
+  it("la prioridad se escribe con la accion que ya existe, y no con una propia", async () => {
+    // La `baseVersion` viaja igual que en el renombrar —`localUpdate` la vuelve a
+    // leer de la cache, asi que es inerte y no una apuesta— y el campo es
+    // `priority`, el que `cambiosDeBookmark` sabe mandar al servidor.
+    await handlersDeBookmark(BASE)?.prioridad?.("high");
+
+    expect(acciones.updateBookmarkAction).toHaveBeenCalledWith({
+      id: "b1",
+      baseVersion: 7,
+      priority: "high",
+    });
+  });
+
   it("sin enlace no hay handlers, en vez de unos que no hacen nada", () => {
     expect(Object.keys(handlersDeBookmark(null)).length).toBe(0);
+  });
+});
+
+describe("la prioridad la declara solo el enlace, y su pagina esta montada", () => {
+  it("ningun otro kind la declara", () => {
+    // Es la misma regla que `classify`: por kind y no por capacidad, porque es la
+    // unica entidad del contrato con un campo `priority`. Un kind que la declarara
+    // ofreceria una pagina que no tiene valor que marcar.
+    for (const kind of Object.keys(ORDEN_POR_KIND) as (keyof typeof ORDEN_POR_KIND)[]) {
+      expect(ORDEN_POR_KIND[kind].includes("priority"), kind).toBe(kind === "bookmark");
+    }
+  });
+
+  it("la fila lleva a una pagina que la hoja monta, y no a un hueco", () => {
+    // `PAGINAS_MONTADAS` es lo que `puedeOfrecerse` cruza: sin la entrada, la fila
+    // se filtra entera y la prioridad deja de poder elegirse sin que nada falle.
+    expect(ACCIONES.priority?.destino).toEqual({ tipo: "pagina", page: "priority" });
+    expect(paginasMontadas()).toContain("priority");
   });
 });
 
@@ -651,11 +736,31 @@ describe("la regla del nombre de un enlace tiene una casa", () => {
     }
   });
 
-  it("el archivo que tiene la regla no se cuenta como copia", () => {
-    // `tituloDeBookmark` escribe la regla con esas palabras y no es una copia de
-    // si mismo: esta ahi justamente porque es `lib/menus/bookmark.ts` y no un
-    // `.tsx`, asi que el recorrido de arriba ni lo mira.
+  it("el archivo que tiene la regla no se cuenta como copia, y la regla vive en el modulo puro", () => {
+    /*
+      `tituloDeBookmark` escribe la regla con esas palabras y no es una copia de
+      si mismo: esta en un archivo que el recorrido de arriba ni mira, porque no
+      es una pantalla.
+
+      ------------------------------------------------------------------
+      POR QUE LA CASA SE MUDO
+      ------------------------------------------------------------------
+
+      La regla estaba escrita en `lib/menus/bookmark.ts`, y ese modulo importa
+      `@/lib/bookmarks/actions` y `react-native`: arrastra el motor offline hasta
+      cualquiera que solo quiera el nombre de un enlace. `lib/content-order.ts` la
+      necesita para armar la fila de un enlace que se reordena, y el orden es una
+      funcion pura que un test tiene que poder importar sin mockear medio runtime.
+      Asi que la regla vive en `lib/bookmarks/title.ts` y el menu la **reexporta**:
+      los llamadores no cambian y el guard sigue afirmando que hay una sola copia,
+      ahora en el archivo puro. Es el mismo criterio que saco `cambiosDeBookmark` a
+      `lib/bookmarks/changes.ts`.
+    */
     expect(calculanElNombre()).not.toContain("lib/menus/bookmark.ts");
-    expect(src(LIB)).toContain(".title.length > 0");
+    expect(src(LIB)).toMatch(
+      /export \{ hostDe, tituloDeBookmark \} from "@\/lib\/bookmarks\/title"/,
+    );
+    // Y la regla entera, con su ternario y su caida a la URL, en el archivo puro.
+    expect(src("src/lib/bookmarks/title.ts")).toContain(".title.length > 0");
   });
 });

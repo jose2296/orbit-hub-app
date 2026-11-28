@@ -1,7 +1,10 @@
 import type { SyncOperation } from '@orbit-hub/contracts';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { getDatabase } from '../src/db/client.js';
+import { bookmarks } from '../src/db/content-schema.js';
 import { createVerifiedUser, startTestServer } from './helpers';
 import type { TestServer, TestUser } from './helpers';
 
@@ -226,6 +229,35 @@ describe('las lecturas de bookmarks', () => {
 
     const detalle = await api.get(`/bookmarks/${bookmark.id}`, otro.accessToken);
     expect(detalle.status).toBe(404);
+  });
+
+  it('el listado y el detalle dicen el estado y la prioridad de la fila, no los defaults', async () => {
+    const user = await createVerifiedUser(api);
+    const workspace = await createWorkspace(user, 'Personal');
+    const bookmark = await createBookmark(user, workspace.id);
+
+    /*
+      Escrito en la fila y no por la API: el alta fuerza los dos a su default a
+      proposito, y lo que este test mira es el mapeo de lectura. Y va con el
+      valor contrario al default a proposito tambien: con `false` y `'none'` un
+      mapper que se olvidara de los dos campos pasaria, porque `parse` los
+      rellena solo y nadie notaria la diferencia.
+    */
+    const { db } = await getDatabase();
+    await db
+      .update(bookmarks)
+      .set({ completed: true, priority: 'high' })
+      .where(eq(bookmarks.id, bookmark.id));
+
+    const detalle = await api.get(`/bookmarks/${bookmark.id}`, user.accessToken);
+    expect(detalle.status).toBe(200);
+    expect(detalle.body.data.completed).toBe(true);
+    expect(detalle.body.data.priority).toBe('high');
+
+    const lista = await api.get(`/bookmarks?workspaceId=${workspace.id}`, user.accessToken);
+    expect(lista.status).toBe(200);
+    expect(lista.body.data[0].completed).toBe(true);
+    expect(lista.body.data[0].priority).toBe('high');
   });
 });
 

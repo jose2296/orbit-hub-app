@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { dictionaries } from "@/lib/i18n/dictionaries";
 
+import { sinComentarios } from "./menus-test-helpers";
+
 const RAIZ = join(process.cwd(), "src");
 
 function fuente(ruta: string): string {
@@ -38,9 +40,10 @@ describe("la lista sigue el molde sin inventar patrones", () => {
   });
 
   it("no reordena: el orden lo pone el hook", () => {
-    // `updatedAt desc` vive en `sortBookmarks` (Task 1, probado en
-    // `use-bookmarks.test.ts`). Un `.sort` aqui seria un segundo criterio
-    // compitiendo con el primero, y el molde de notas tampoco ordena.
+    // Los tres criterios viven en `useBookmarkView` y su composicion pura en
+    // `use-bookmarks.ts` (probada en `use-bookmarks.test.ts`). Un `.sort` aqui
+    // seria un segundo criterio compitiendo con el primero, y el molde de notas
+    // tampoco ordena.
     expect(pantalla).not.toContain(".sort(");
   });
 
@@ -88,6 +91,99 @@ describe("la lista sigue el molde sin inventar patrones", () => {
     expect(pantalla).toContain("EntityMenuSheet");
     expect(pantalla).toContain("setMenuAbierto");
     expect(pantalla).toContain("list-menu-");
+  });
+});
+
+describe("el inbox esconde los hechos y ordena como la coleccion", () => {
+  const pantalla = fuente(join("app", "(app)", "bookmarks.tsx"));
+  /*
+    El control se lee **sin comentarios**, como su gemelo de `collection-screen.test.ts`.
+    Con el fuente crudo, un comentario que mencione `iconOnly` —y este archivo tiene
+    uno que explica justamente eso— mantendria el guard en verde con la prop
+    borrada: el guard diria "el embudo es icono solo" leyendo la prosa que dice que
+    deberia serlo.
+  */
+  const control = sinComentarios(fuente(join("components", "bookmarks", "bookmark-view-sheet.tsx")));
+
+  it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
+    // La misma regla que la coleccion, y por el mismo motivo: filtro de hechos,
+    // tres criterios y preferencia del aparato son **una** decision, no dos que se
+    // parecen. Una copia que se olvida de un criterio se ve igual que la buena.
+    expect(pantalla).toMatch(/useBookmarkView\(todos\)/);
+
+    for (const pieza of [
+      "applyBookmarkFilters",
+      "sortBookmarks",
+      "readShowDonePreference",
+      "saveShowDonePreference",
+      "readSortPreference",
+      "saveSortPreference",
+    ]) {
+      expect(pantalla, pieza).not.toContain(pieza);
+    }
+  });
+
+  it("el embudo de la cabecera es el mismo control que el de la coleccion", () => {
+    // El embudo es el compartido, y es **icono solo**: si cada pantalla montara su
+    // `Button` con etiqueta, el de la coleccion volveria a comerse el menu de al
+    // lado, porque el lado derecho de `AppHeader` mide 96 puntos fijos.
+    const boton =
+      control.match(/export function BookmarkFilterButton\([\s\S]*?\n\}\n/)?.[0] ?? "";
+
+    expect(pantalla).toContain("useHeaderAction");
+    expect(pantalla).toContain("<BookmarkFilterButton");
+    expect(pantalla).toContain('testID="bookmarks-filter-button"');
+    expect(boton, "el embudo no se encontro: cambio de forma").not.toBe("");
+    expect(boton).toContain("iconOnly");
+  });
+
+  it("el conteo visible es una franja condicionada sobre la lista", () => {
+    // Existe, se llama con su testID, **y solo se monta** con hechos ocultos y sin
+    // mostrarlos: sin la condicion, la franja le contaria lo que esconde a quien lo
+    // esta viendo, y ese numero no lo revisa nadie.
+    expect(pantalla).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    expect(pantalla).toMatch(
+      /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,
+    );
+    expect(pantalla).toContain('testID="bookmarks-hidden-strip"');
+    // Y la franja dice su numero con la clave plural, no con un texto suelto.
+    expect(control).toMatch(/pluralKey\("bookmarks\.hiddenDone", hiddenDone\)/);
+  });
+
+  it("la hoja es la compartida: la pantalla no escribe opciones", () => {
+    expect(pantalla).toContain("<BookmarkViewSheet");
+    // `SheetOptions` en la pantalla seria la segunda lista de opciones que este
+    // archivo vino a evitar.
+    expect(pantalla).not.toContain("SheetOptions");
+    // Y sin "Reordenar": el orden a mano renumera `position` de las filas de una
+    // coleccion, y esta lista cruza espacios.
+    expect(pantalla).not.toContain("onReorder=");
+  });
+
+  it("cada fila se puede marcar, y la pantalla es la que escribe", () => {
+    // La fila avisa; el almacen lo toca la pantalla, igual que en la coleccion.
+    expect(pantalla).toContain("onToggleDone");
+    expect(pantalla).toContain("void toggleBookmarkDone(bookmark)");
+    // Y solo si el enlace se puede escribir: un viewer no recibe una casilla que
+    // el servidor va a rechazar en el proximo push.
+    expect(pantalla).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
+  });
+
+  it("con todo hecho y escondido, el vacio lo dice y ofrece verlo", () => {
+    expect(pantalla).toContain("bookmarksEmptyKind");
+    expect(pantalla).toContain('t("bookmarks.allDone.title")');
+    expect(pantalla).toContain('t("bookmarks.allDone.body")');
+    expect(pantalla).toContain('t("bookmarks.showDone")');
+  });
+
+  it("la hoja compartida nombra la vista y sus tres ordenes", () => {
+    expect(control).toContain("bookmarks.filters");
+    expect(control).toContain("bookmarks.showDone");
+    expect(control).toContain("content.sort.title");
+    expect(control).toContain("order.updated_desc");
+    expect(control).toContain("order.manual");
+    expect(control).toContain("order.priority");
+    expect(control).toContain("order.reorder");
   });
 });
 

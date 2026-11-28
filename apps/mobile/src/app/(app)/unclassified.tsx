@@ -16,7 +16,7 @@ import { useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useSpacesTree } from "@/hooks/use-spaces-tree";
 import { pluralKey, useTranslation } from "@/lib/i18n";
-import { handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
+import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
 
 export interface GrupoHuerfanos {
@@ -87,6 +87,11 @@ export default function UnclassifiedScreen() {
   }, [arbol]);
 
   const grupos = useMemo(() => agruparHuerfanos(bookmarks), [bookmarks]);
+
+  // El enlace que el menu pinta, **del estado vivo**: el que se guardo al abrir es
+  // una foto, y la pagina de prioridad escribe sin cerrar el menu. El por que esta
+  // en `entidadViva`, que es el unico sitio donde se explica.
+  const enlaceEnElMenu = entidadViva(bookmarks, menuAbierto);
 
   /*
     `filas` **se fue**: el nombre que cae al host, el subtitulo que junta host y
@@ -174,19 +179,19 @@ export default function UnclassifiedScreen() {
         inbox y el de la lista no pueden empezar a diferir.
       */}
       <EntityMenuSheet
-        ctx={menuCtxDeBookmark(menuAbierto)}
+        ctx={menuCtxDeBookmark(enlaceEnElMenu)}
         handlers={handlersDeBookmark(
-          menuAbierto,
-          menuAbierto
+          enlaceEnElMenu,
+          enlaceEnElMenu
             ? () =>
                 setAClasificar({
-                  id: menuAbierto.id,
-                  version: menuAbierto.version,
-                  workspaceId: menuAbierto.workspaceId,
-                  folderId: menuAbierto.folderId,
-                  collectionId: menuAbierto.collectionId,
-                  title: menuAbierto.title,
-                  url: menuAbierto.url,
+                  id: enlaceEnElMenu.id,
+                  version: enlaceEnElMenu.version,
+                  workspaceId: enlaceEnElMenu.workspaceId,
+                  folderId: enlaceEnElMenu.folderId,
+                  collectionId: enlaceEnElMenu.collectionId,
+                  title: enlaceEnElMenu.title,
+                  url: enlaceEnElMenu.url,
                 })
             : undefined,
         )}

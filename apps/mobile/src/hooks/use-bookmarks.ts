@@ -1,6 +1,9 @@
 import type { Bookmark } from "@orbit-hub/contracts";
+import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import { PRIORITY_RANK } from "@/lib/lists/item-presentation";
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
 import type { CachedEntity } from "@/lib/offline";
 
@@ -17,6 +20,13 @@ export function withBookmarkDefaults(value: unknown): Bookmark {
   const record = (value ?? {}) as Record<string, unknown>;
   const role = record.role;
   const state = record.extractionState;
+  /*
+    La prioridad se valida con el enum del contrato y no con una lista de valores
+    copiada aqui: una cuarta copia de la escala es una que se puede desincronizar
+    de las otras sin que nada lo cante. `safeParse` de un ausente o de basura
+    falla, y el fallo se lee como "sin prioridad", que es lo que significa.
+  */
+  const priority = prioritySchema.safeParse(record.priority);
 
   return {
     id: typeof record.id === "string" ? record.id : "",
@@ -52,6 +62,12 @@ export function withBookmarkDefaults(value: unknown): Bookmark {
     // dice lista es un bookmark que no se puede filtrar por etiqueta.
     tags: Array.isArray(record.tags) ? (record.tags as string[]) : [],
     position: typeof record.position === "number" ? Math.max(0, record.position) : 0,
+    // Un bookmark guardado antes de que existiera la columna no trae estos dos, y
+    // ese ausente significa lo mismo que el default de la base: sin leer y sin
+    // prioridad. Se leen asi en vez de `undefined` para que la fila no tenga que
+    // preguntar si el campo existe.
+    completed: record.completed === true,
+    priority: priority.success ? priority.data : "none",
     role: role === "owner" || role === "editor" || role === "viewer" ? role : "editor",
     shared: record.shared === true,
     deletedAt: typeof record.deletedAt === "string" ? record.deletedAt : null,
@@ -85,6 +101,11 @@ export interface BookmarkFilters {
    * `folderId` en notas: `null` es la raiz y `undefined` es no filtrar.
    */
   collectionId?: string | null | "unclassified";
+  /**
+   * `false` pide solo los pendientes y `true` solo los hechos. `undefined` es
+   * no tener opinion sobre el estado, que es distinto de "solo pendientes".
+   */
+  completed?: boolean;
 }
 
 /**
@@ -117,15 +138,75 @@ export function applyBookmarkFilters(
         return false;
       }
     }
+    if (filters.completed !== undefined && bookmark.completed !== filters.completed) {
+      return false;
+    }
     return true;
   });
 }
 
-/** Bookmarks de una lista: lo ultimo guardado arriba, que es "leer despues". */
-export function sortBookmarks(bookmarks: Bookmark[]): Bookmark[] {
-  return [...bookmarks].sort(
-    (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
-  );
+/*
+  `position` cero significa "sin colocar", y no es el primer sitio.
+
+  Es el valor que escribe `newBookmark` y el default de la columna, asi que casi
+  todo enlace recien guardado llega con cero. Ordenarlo por el numero crudo lo
+  pondria encima de todo lo que la persona ya habia ordenado, y la primera vez
+  que abriera la hoja de reordenar arrastraria ese orden equivocado a la columna.
+  Se usa el mismo centinela que `content-order.ts`, para que las dos pantallas
+  que ordenan `position` digan lo mismo.
+*/
+const PLACED_AFTER = Number.MAX_SAFE_INTEGER;
+
+function manualRank(bookmark: Bookmark): number {
+  return bookmark.position > 0 ? bookmark.position : PLACED_AFTER;
+}
+
+/**
+ * Bookmarks de una lista, en el orden que pida la pantalla.
+ *
+ * `recent` es el orden de siempre y no se toca: lo ultimo guardado arriba, que
+ * es "leer despues". `manual` respeta `position` y `priority` sube la escala.
+ * Los dos desempatan por lo ultimo guardado para que una lista no baile entre
+ * renders cuando dos filas comparten criterio.
+ */
+export function sortBookmarks(
+  bookmarks: Bookmark[],
+  mode: BookmarkSortMode = "recent",
+): Bookmark[] {
+  const copy = [...bookmarks];
+  switch (mode) {
+    case "manual":
+      return copy.sort(
+        (a, b) => manualRank(a) - manualRank(b) || b.updatedAt.localeCompare(a.updatedAt),
+      );
+    case "priority":
+      return copy.sort(
+        (a, b) =>
+          PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] ||
+          b.updatedAt.localeCompare(a.updatedAt),
+      );
+    default:
+      return copy.sort(
+        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
+      );
+  }
+}
+
+/**
+ * Que vacio toca, cuando no se ve ningun enlace.
+ *
+ * Existe porque "no hay nada" y "esta todo hecho" son dos estados distintos y
+ * solo uno de ellos es el final de la lista: reusar el mismo vacio convierte
+ * "terminaste" en "no tenes nada", que es exactamente lo contrario. La pantalla
+ * le pasa lo que ve y lo que esta escondiendo; el criterio vive aca, en una
+ * funcion pura, para que se pueda comprobar sin montar nada.
+ */
+export function bookmarksEmptyKind(
+  visibleCount: number,
+  hiddenDoneCount: number,
+): "none" | "empty" | "all-done" {
+  if (visibleCount > 0) return "none";
+  return hiddenDoneCount > 0 ? "all-done" : "empty";
 }
 
 export function useBookmarks(filters: BookmarkFilters = {}) {

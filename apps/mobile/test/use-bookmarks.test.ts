@@ -4,6 +4,7 @@ import type { Bookmark } from '@orbit-hub/contracts';
 
 import {
   applyBookmarkFilters,
+  bookmarksEmptyKind,
   readBookmarkFromRow,
   selectUnclassifiedBookmarks,
   sortBookmarks,
@@ -44,6 +45,8 @@ const BASE: Bookmark = {
   extractionError: null,
   tags: ['cocina'],
   position: 2,
+  completed: false,
+  priority: 'none',
   role: 'owner',
   shared: false,
   deletedAt: null,
@@ -117,6 +120,15 @@ describe('withBookmarkDefaults', () => {
   it('etiquetas que no son lista se leen como lista vacia', () => {
     expect(withBookmarkDefaults({ ...BASE, tags: 'cocina' }).tags).toEqual([]);
   });
+
+  it('una prioridad que no esta en la escala se lee como sin prioridad', () => {
+    // `urgent` no es un valor de la escala y un payload viejo no trae el campo:
+    // los dos se leen igual, porque un ausente significa lo mismo que `none`.
+    expect(withBookmarkDefaults({ ...BASE, priority: 'urgent' }).priority).toBe('none');
+    expect(withBookmarkDefaults({ ...BASE, priority: undefined }).priority).toBe('none');
+    // La contraprueba: el fallback no puede comerse un valor que si existe.
+    expect(withBookmarkDefaults({ ...BASE, priority: 'high' }).priority).toBe('high');
+  });
 });
 
 describe('applyBookmarkFilters', () => {
@@ -178,6 +190,93 @@ describe('sortBookmarks', () => {
     sortBookmarks(entrada);
 
     expect(entrada.map((x) => x.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('estado y orden', () => {
+  const hecho: Bookmark = { ...BASE, id: 'hecho', completed: true, priority: 'high' };
+  const pendiente: Bookmark = { ...BASE, id: 'pendiente', completed: false, priority: 'low' };
+
+  it('filtra los hechos cuando se pide solo pendientes', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], { completed: false })).toEqual([pendiente]);
+  });
+
+  it('pide solo los hechos y deja afuera los pendientes', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], { completed: true }).map((b) => b.id)).toEqual([
+      'hecho',
+    ]);
+  });
+
+  it('sin opinion sobre el estado devuelve los dos', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], {}).map((b) => b.id)).toEqual([
+      'hecho',
+      'pendiente',
+    ]);
+  });
+
+  it('ordena por prioridad y desempata por lo ultimo guardado', () => {
+    // `empate` tiene la misma prioridad que `hecho` y se guardo despues: si el
+    // desempate se invierte o desaparece, el orden exacto deja de coincidir.
+    const empate: Bookmark = {
+      ...BASE,
+      id: 'empate',
+      priority: 'high',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    };
+    const orden = sortBookmarks([pendiente, hecho, empate], 'priority').map((b) => b.id);
+    expect(orden).toEqual(['empate', 'hecho', 'pendiente']);
+  });
+
+  it('el criterio manual respeta position', () => {
+    const a: Bookmark = { ...BASE, id: 'a', position: 5 };
+    const b: Bookmark = { ...BASE, id: 'b', position: 1 };
+    expect(sortBookmarks([a, b], 'manual').map((x) => x.id)).toEqual(['b', 'a']);
+  });
+
+  it('un enlace sin colocar va despues del colocado, aunque su position sea cero', () => {
+    // `position` cero es el valor que escribe `newBookmark` y el default de la
+    // columna, y significa "todavia no tiene sitio", no "el primero". Si se
+    // ordenara por el numero crudo, cada enlace guardado desde hoy saltaria
+    // encima de lo que la persona ya habia ordenado.
+    const colocado: Bookmark = { ...BASE, id: 'colocado', position: 1 };
+    const sinColocar: Bookmark = { ...BASE, id: 'sin-colocar', position: 0 };
+
+    expect(sortBookmarks([sinColocar, colocado], 'manual').map((b) => b.id)).toEqual([
+      'colocado',
+      'sin-colocar',
+    ]);
+  });
+
+  it('a igual position manda lo ultimo guardado', () => {
+    // Sin esto el desempate de `manual` nunca se ejecuta: el test de arriba
+    // usa posiciones distintas y no llega a el.
+    const viejo: Bookmark = {
+      ...BASE,
+      id: 'viejo',
+      position: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const nuevo: Bookmark = {
+      ...BASE,
+      id: 'nuevo',
+      position: 1,
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    };
+    expect(sortBookmarks([viejo, nuevo], 'manual').map((x) => x.id)).toEqual(['nuevo', 'viejo']);
+  });
+
+  it('un payload viejo sin los campos nuevos se lee pendiente y sin prioridad', () => {
+    const leido = withBookmarkDefaults({ ...BASE, completed: undefined, priority: undefined });
+    expect(leido.completed).toBe(false);
+    expect(leido.priority).toBe('none');
+  });
+});
+
+describe('bookmarksEmptyKind', () => {
+  it('distingue "no hay nada" de "esta todo hecho"', () => {
+    expect(bookmarksEmptyKind(0, 0)).toBe('empty');
+    expect(bookmarksEmptyKind(0, 3)).toBe('all-done');
+    expect(bookmarksEmptyKind(2, 3)).toBe('none');
   });
 });
 

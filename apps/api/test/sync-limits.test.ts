@@ -1,4 +1,4 @@
-import { listOrderModeSchema } from '@orbit-hub/contracts';
+import { listOrderModeSchema, prioritySchema } from '@orbit-hub/contracts';
 import { getTableColumns } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
@@ -198,5 +198,12 @@ describe('sanitisePayload', () => {
         });
       }
     }
+
+    it('ningun valor de la escala de prioridad desborda su varchar(8)', () => {
+      // `list_items.priority` y `bookmarks.priority` son `varchar(8)`, y la
+      // escala vive en `prioritySchema`. El dia que gane un valor mas largo,
+      // esto falla en CI en vez de fallar en el `INSERT`.
+      expect(prioritySchema.options.every((value) => value.length <= 8)).toBe(true);
+    });
   });
 });

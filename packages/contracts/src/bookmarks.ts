@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { syncableEntitySchema } from './api.js';
 import { uuidSchema } from './common.js';
-import { nodeAccessSchema, TAG_MAX } from './workspace.js';
+import { nodeAccessSchema, prioritySchema, TAG_MAX } from './workspace.js';
 
 /**
  * Anchos de las columnas, no numeros inventados aqui.
@@ -110,6 +110,19 @@ export const bookmarkSchema = syncableEntitySchema
     extractionError: z.string().max(BOOKMARK_EXTRACTION_ERROR_MAX).nullable().default(null),
     tags: z.array(z.string().trim().min(1).max(TAG_MAX)).max(BOOKMARK_TAGS_MAX).default([]),
     position: z.number().int().min(0),
+    /**
+     * El estado de lectura y la prioridad.
+     *
+     * `completed` es "ya lo lei", no "lo guarde": el enlace sin leer es el caso
+     * normal de una lista de leer despues y por eso arranca en `false`.
+     *
+     * `priority` reusa `prioritySchema` y no define su propia escala. La de las
+     * tareas ya existe y es la misma pregunta --que va primero--; una tercera
+     * copia del enum seria una escala que se puede desincronizar de las otras dos
+     * sin que nada lo cante.
+     */
+    completed: z.boolean().default(false),
+    priority: prioritySchema.default('none'),
   })
   .extend(nodeAccessSchema.shape);
 export type Bookmark = z.infer<typeof bookmarkSchema>;

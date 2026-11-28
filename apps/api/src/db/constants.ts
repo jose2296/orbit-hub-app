@@ -215,7 +215,25 @@ export const SYNC_WRITABLE_FIELDS: Record<SyncEntityName, readonly string[]> = {
     (`sync-repository.ts:207`) hace spread de `values` al UPDATE, y
     `sanitisePayload` solo filtra por esta lista. Faltaba la entrada.
   */
-  bookmark: ['url', 'title', 'workspaceId', 'collectionId', 'folderId', 'tags', 'position'],
+  /*
+    `completed` y `priority` son de la persona, no de la extraccion.
+
+    "Ya lo lei" y "con que urgencia" los toca quien usa la app, asi que un
+    dispositivo que los cambie tiene que poder escribirlos: el estado viaja con
+    el enlace y no se re-deriva de nada. La validacion de la prioridad ya vive en
+    `sanitisePayload`, que cae a `none` ante un valor que no conoce.
+  */
+  bookmark: [
+    'url',
+    'title',
+    'workspaceId',
+    'collectionId',
+    'folderId',
+    'tags',
+    'position',
+    'completed',
+    'priority',
+  ],
 };
 
 export const AUDIT_EVENTS = [

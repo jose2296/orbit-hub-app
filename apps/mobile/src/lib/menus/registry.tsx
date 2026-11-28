@@ -1,8 +1,9 @@
 import type { Ionicons } from "@expo/vector-icons";
-import type { MembershipRole } from "@orbit-hub/contracts";
+import type { MembershipRole, Priority } from "@orbit-hub/contracts";
 import { shareNodeTypeSchema } from "@orbit-hub/contracts";
 import type { ShareNodeType } from "@orbit-hub/contracts";
 
+import { puedeEscribir } from "@/lib/bookmarks/writability";
 import type { TranslationKey } from "@/lib/i18n/dictionaries";
 
 /**
@@ -66,7 +67,8 @@ export type MenuPageId =
   | "export"
   | "create"
   | "share"
-  | "move";
+  | "move"
+  | "priority";
 
 /**
  * Lo que un call site concreto puede hacer, y por lo tanto ofrece.
@@ -122,6 +124,16 @@ export interface MenuEntity {
   title: string;
   role: MembershipRole;
   shared: boolean;
+  /**
+   * La prioridad de la entidad, **solo donde la tiene**.
+   *
+   * Opcional por el mismo criterio que `caps.openOriginal`, que solo existe donde
+   * hay una URL: el registro no conoce el contrato de ninguna entidad, asi que el
+   * campo entra opcional y lo llena el call site que si lo conoce. Un kind que no
+   * lo pasa no pierde nada, porque la pagina de prioridad solo la declara
+   * `bookmark` en `ORDEN_POR_KIND` y su `disponible` lo vuelve a comprobar.
+   */
+  priority?: Priority;
 }
 
 export interface MenuContext {
@@ -374,6 +386,40 @@ export const ACCIONES: Record<string, MenuAccion> = {
   },
 
   /*
+    La prioridad, y **solo donde se puede poner**: un enlace.
+
+    Se declara por kind y no por capacidad por la misma razon que `classify`: la
+    capacidad la decide la pantalla, y cualquier pantalla que muestre un enlace
+    puede cambiarle la urgencia. Y es `pagina` y no `hoja` porque elegir una
+    prioridad **no cierra el menu** —se elige, se cambia de opinion y se vuelve a
+    elegir, igual que el icono—, asi que la hoja la corre con `correrEnLaPagina`.
+
+    ------------------------------------------------------------------
+    Y POR QUE UN VIEWER NO LA RECIBE
+    ------------------------------------------------------------------
+
+    Porque escribe: la hoja llama `updateBookmarkAction`, que escribe en local y
+    encola, y el servidor **vuelve a comprobar el rol** y rechaza la escritura con
+    un 403. Un viewer veria el selector moverse, el chip de la fila cambiar y el
+    valor no llegaria nunca —o volveria borrado en el pull siguiente—: una fila que
+    funciona hasta que sincroniza es peor que una fila que no esta.
+
+    Es la misma regla que `move` (`ACCIONES.move`, mas abajo), y por eso no se
+    escribe otra vez: las dos preguntan si este enlace se puede escribir, y la
+    respuesta vive en `puedeEscribir`. Sin `motivo` por el mismo criterio: `move`
+    tampoco lo lleva para este caso, porque la fila simplemente no se ofrece. El
+    `motivo` es para lo que existe y no es tuyo —borrar algo compartido—, no para
+    lo que no puedes hacer en absoluto.
+  */
+  priority: {
+    id: "priority",
+    labelKey: "bookmarks.priority",
+    icon: "flag-outline",
+    disponible: (ctx) => ctx.kind === "bookmark" && puedeEscribir(ctx.entity),
+    destino: { tipo: "pagina", page: "priority" },
+  },
+
+  /*
     Open the saved page in the browser. Offered only when the call site says the URL is
     a safe http(s) one (`caps.openOriginal`): a row that cannot open is worse than no row.
   */
@@ -531,7 +577,22 @@ export const ORDEN_POR_KIND: Record<MenuKind, string[]> = {
   // declararla aca para un kind que el contrato no admitiria pintaria una fila
   // grisada para siempre — y el guard de `menu-registry.test.ts` lo comprueba.
   collection: ["rename", "share", "access", "export", "move", "delete"],
-  bookmark: ["openOriginal", "rename", "classify", "share", "access", "move", "delete"],
+  bookmark: [
+    "openOriginal",
+    "rename",
+    "classify",
+    /*
+      La prioridad entra entre clasificar y compartir, que es donde el enlace
+      decide que es lo que se hace con el: primero *donde va* y despues *cuanta
+      urgencia tiene*. Es una fila del enlace y de nadie mas, porque es la unica
+      entidad del contrato con un campo `priority`.
+    */
+    "priority",
+    "share",
+    "access",
+    "move",
+    "delete",
+  ],
 };
 
 /** La clave de i18n de una accion, resuelta para un contexto concreto. */

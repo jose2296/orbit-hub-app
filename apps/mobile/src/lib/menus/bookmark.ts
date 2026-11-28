@@ -4,9 +4,20 @@ import type { Bookmark } from "@orbit-hub/contracts";
 
 import { safeLinkTarget } from "@/lib/bookmarks/safe-link";
 import { deleteBookmarkAction, updateBookmarkAction } from "@/lib/bookmarks/actions";
+import { tituloDeBookmark } from "@/lib/bookmarks/title";
 import type { MenuContext } from "@/lib/menus/registry";
 
 import type { MenuHandlers } from "@/components/menus/entity-menu-sheet";
+
+/**
+ * El nombre de un enlace lo escribe `lib/bookmarks/title.ts`, y se **reexporta**
+ * desde aca para que quien lo busca donde siempre lo encuentre.
+ *
+ * La casa se mudo porque este modulo importa `actions` y `react-native`, y el
+ * nombre lo necesita `lib/content-order.ts`, que es puro y tiene que importarse en
+ * un test sin mockear el motor offline.
+ */
+export { hostDe, tituloDeBookmark } from "@/lib/bookmarks/title";
 
 /**
  * Lo que un enlace necesita para entrar al menu del registro, y **en un solo
@@ -24,21 +35,15 @@ import type { MenuHandlers } from "@/components/menus/entity-menu-sheet";
  * donde vive el registro al que sirven.
  *
  * ------------------------------------------------------------------
- * POR QUE EL NOMBRE SE NORMALIZA ACA Y NO EN CADA PANTALLA
+ * Y EL NOMBRE, QUE AHORA VIVE EN `lib/bookmarks/title.ts`
  * ------------------------------------------------------------------
  *
- * Porque hay **tres** lugares que necesitan el nombre de un enlace y no lo
- * tienen todos: la fila de la lista, la fila del inbox y la cabecera de la hoja
- * que se abre desde cualquiera de las dos. `bookmark.title` puede ser `""` —el
- * servidor todavia no extrajo la pagina— y las tres pantallas ya tenian copiada
- * la regla de que caiga al host y luego a la URL, escrita igual en dos archivos.
- *
- * Con la hoja encima el nombre se lee por lo menos tres veces por fila, asi que
- * tres copias de la regla son tres reglas que pueden diferir sin que nada falle:
- * el menu de la lista diria una cosa y el del inbox otra, para el mismo enlace.
- * El registro no puede normalizarlo porque no conoce el contrato de ninguna
- * entidad —es lo que dice el comentario de `MenuEntity.title`—, asi que el
- * call site lo hace una vez y las dos pantallas lo toman de aca.
+ * Porque el nombre no es una regla del menu: lo piden la fila de la lista, la del
+ * inbox, la cabecera de la hoja y la fila de orden de un enlace. Este modulo
+ * importa `react-native` y `actions` —o sea, el motor offline—, y `content-order.ts`
+ * tiene que poder importar la regla sin arrastrarlo. Se reexporta desde aca para
+ * que los llamadores sigan tomandola del mismo sitio, y sigue habiendo una sola
+ * copia, que es lo que el guard del nombre afirma.
  */
 export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null {
   if (!bookmark) return null;
@@ -57,6 +62,10 @@ export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null
       // una oportunidad mas de colar un `role: string`.
       role: bookmark.role,
       shared: bookmark.shared,
+      // La urgencia viaja en el `ctx` porque la pagina `priority` la necesita
+      // para marcar la que esta elegida, y `MenuEntity.priority` es opcional: la
+      // llena el call site que conoce el contrato, que es este.
+      priority: bookmark.priority,
     },
     // Sin `export`: no hay endpoint de exportar un enlace, y por eso la fila no
     // se ofrece en vez de ofrecerse y fallar al tocarla. `access` lo declara el
@@ -64,6 +73,53 @@ export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null
     // `puedeOfrecerse` la filtra; cuando llegue, no hay nada que cambiar aca.
     caps: { openOriginal: safeLinkTarget(bookmark.url) !== null },
   };
+}
+
+/**
+ * El enlace que el menu pinta, **derivado de la lista y no de la foto**.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE HACE FALTA
+ * ------------------------------------------------------------------
+ *
+ * Porque las tres pantallas guardan el `Bookmark` del render en que se toco la
+ * fila (`useState<Bookmark | null>`), y la cache devuelve **objetos nuevos** en
+ * cada relectura. Mientras el menu se queda abierto —que es justo lo que hacen la
+ * pagina de prioridad y la de icono, para probar varias sin reabrirlo—, escribir
+ * no cambiaba el `ctx`: la fila ya mostraba la prioridad nueva y el selector del
+ * menu seguia marcando la anterior. El chip decia una cosa y el control que lo
+ * acaba de escribir decia otra, que es el peor de los dos mundos porque parece
+ * que el toque no aterrizo.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE UNA FUNCION PURA Y NO UN HOOK
+ * ------------------------------------------------------------------
+ *
+ * Porque no hay estado ni efecto: es un `find` sobre un array que la pantalla ya
+ * tiene. Un hook obligaria a una regla de hooks y a un `useMemo` para devolver lo
+ * mismo, y el que lo llamara desde una rama condicional se comeria un error de
+ * orden de hooks para un calculo de una linea.
+ *
+ * Y vive aca, junto a `menuCtxDeBookmark`, porque es la misma pregunta vista desde
+ * el otro lado: el adaptador normaliza la entidad para el menu y esto elige **cual**
+ * entidad es. Las tres pantallas lo escribian igual, con el mismo comentario de
+ * diez lineas, que es la duplicacion que este archivo existe para no tener.
+ *
+ * ------------------------------------------------------------------
+ * Y EL `??` DE LA FOTO
+ * ------------------------------------------------------------------
+ *
+ * Es para el caso en que la entidad deje de estar en la lista con el menu abierto
+ * —pasa al clasificar en el inbox, que saca la fila—: ahi se sigue pintando la
+ * foto, que es lo que ya se estaba mirando, en vez de un menu vacio.
+ */
+export function entidadViva(
+  lista: readonly Bookmark[],
+  seleccionada: Bookmark | null,
+): Bookmark | null {
+  if (!seleccionada) return null;
+
+  return lista.find((bookmark) => bookmark.id === seleccionada.id) ?? seleccionada;
 }
 
 /**
@@ -89,33 +145,14 @@ export function handlersDeBookmark(
       : {}),
     rename: (title) =>
       updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, title }),
+    // La urgencia, por la misma accion que el renombrar: local-first y con la
+    // version viva de la entidad, que las pantallas derivan de la lista cargada.
+    prioridad: (priority) =>
+      updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, priority }),
     borrar: () => deleteBookmarkAction(bookmark.id),
     // Solo si la pantalla lo pasa: la fila de la lista no clasifica porque un
     // enlace de la lista ya esta clasificado, y una accion opcional que no llega
     // es una fila que no se ofrece, no un boton que falla.
     ...(clasificar ? { clasificar } : {}),
   };
-}
-
-/**
- * El nombre de un enlace, y la regla de cuando no hay.
- *
- * El host primero porque dice mas que una fila muda y menos que la URL entera;
- * la URL cruda al final porque es lo unico que queda y sigue siendo mejor que
- * un vacio. Es la misma regla que las dos filas ya usaban para pintarse, y por
- * eso ahora la comparten con el menu en vez de repetirla.
- */
-export function tituloDeBookmark(bookmark: Bookmark): string {
-  if (bookmark.title.length > 0) return bookmark.title;
-
-  return hostDe(bookmark.url) || bookmark.url;
-}
-
-/** El host de una URL, o vacio si no hay nada que ensenar. */
-export function hostDe(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
 }

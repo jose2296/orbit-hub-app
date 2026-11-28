@@ -28,11 +28,16 @@ describe('las entidades nuevas estan registradas donde tienen que estar', () => 
     expect(SYNC_WRITABLE_FIELDS.bookmark).not.toContain('imageUrl');
   });
 
-  it('el cliente escribe la URL, el titulo, el destino, las etiquetas y la posicion', () => {
+  it('el cliente escribe la URL, el titulo, el destino, las etiquetas, la posicion y su estado', () => {
+    // `completed` y `priority` entraron con el estado y el orden de los
+    // bookmarks: los toca la persona, asi que son escribibles. El resto de la
+    // lista sigue igual, y `document` y compania siguen fuera (test de arriba).
     expect([...SYNC_WRITABLE_FIELDS.bookmark].sort()).toEqual([
       'collectionId',
+      'completed',
       'folderId',
       'position',
+      'priority',
       'tags',
       'title',
       'url',

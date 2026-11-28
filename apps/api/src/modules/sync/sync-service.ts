@@ -1,5 +1,6 @@
 import type {
   BoardStates,
+  Priority,
   ShareNodeType,
   SyncConflict,
   SyncOperation,
@@ -19,6 +20,7 @@ import {
   normalizaColor,
   noteDocumentSchema,
   noteDocumentToPlainText,
+  prioritySchema,
   sanitiseIconRef,
   sanitiseTagColors,
   syncOperationSchema,
@@ -239,6 +241,20 @@ export function describeFailure(error: unknown): string {
   return describeFailureInner(error);
 }
 
+/**
+ * La prioridad que el contrato conoce, o `none`.
+ *
+ * La escala vive en `prioritySchema`, no en una lista de este archivo: es el
+ * mismo motivo que `LIST_ORDER_MODES`, y ya se pago una vez. Una cuarta o quinta
+ * prioridad aceptada por el contrato tiene que entrar sola, y un valor que el
+ * contrato no conoce --de una version vieja o de un script-- cae a `none` en vez
+ * de tumbar la operacion.
+ */
+function prioridadDelContrato(value: unknown): Priority {
+  const valida = prioritySchema.safeParse(value);
+  return valida.success ? valida.data : 'none';
+}
+
 export function sanitisePayload(
   entity: SyncEntityName,
   payload: Record<string, unknown> | null,
@@ -340,9 +356,7 @@ export function sanitisePayload(
     }
 
     if (key === 'priority') {
-      clean[key] = ['none', 'low', 'medium', 'high'].includes(String(value))
-        ? String(value)
-        : 'none';
+      clean[key] = prioridadDelContrato(value);
       continue;
     }
 
@@ -1273,6 +1287,12 @@ export class SyncService {
             title: (payload['title'] as string) ?? '',
             tags: Array.isArray(payload['tags']) ? (payload['tags'] as string[]) : [],
             position: (payload['position'] as number) ?? 0,
+            // El `safeParse` de `bookmarkSchema` de abajo solo valida: su `data`
+            // se descarta y se inserta esta `fila`, asi que el default de la
+            // columna nunca puede rellenar un valor que el cliente mando. Los dos
+            // campos se fijan aca, con la escala del contrato.
+            completed: payload['completed'] === true,
+            priority: prioridadDelContrato(payload['priority']),
             document: '',
             plainText: '',
             extractionState: 'pending' as const,

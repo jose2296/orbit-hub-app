@@ -80,6 +80,16 @@ export const PAGINAS_MONTADAS: MenuPageId[] = [
   */
   "export",
   "move",
+  /*
+    `priority` entro con la pagina que la monta
+    (`menus/pages/priority-page.tsx`), y es la cuarta vez que este archivo crece
+    para que una fila que el registro declara llegue a existir. Sin esta entrada
+    `puedeOfrecerse` saca la fila entera y **elegir la prioridad de un enlace
+    desaparece del menu**, que es el modo de fallo que las tres anteriores ya
+    pagaron: una fila que no esta y una fila que todavia no se escribio se ven
+    igual desde el menu.
+  */
+  "priority",
 ];
 
 /**

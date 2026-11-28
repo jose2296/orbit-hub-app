@@ -2,7 +2,12 @@ import * as Crypto from "expo-crypto";
 
 import type { Bookmark } from "@orbit-hub/contracts";
 
+import { cambiosDeBookmark } from "@/lib/bookmarks/changes";
+import type { BookmarkChanges } from "@/lib/bookmarks/changes";
 import { enqueueOperation, getLocalStoreReady, localUpdate } from "@/lib/offline";
+
+export { cambiosDeBookmark };
+export type { BookmarkChanges };
 
 /**
  * Guardar un enlace.
@@ -66,6 +71,12 @@ export function newBookmark(input: NewBookmarkRecordInput): LocalBookmark {
     // que tampoco tiene sitio, y no a la cabeza de la carpeta.
     position: 0,
     /*
+      Sin leer y sin prioridad, que es el default de la columna y lo que significa
+      guardar un enlace: se guarda para leerlo despues, no porque ya se leyo.
+    */
+    completed: false,
+    priority: "none",
+    /*
       Tuyo y editable, por la misma razon que una nota recien escrita: solo se
       llega aqui desde un espacio donde se puede escribir, y el servidor tiene
       la ultima palabra en el proximo pull.
@@ -102,48 +113,41 @@ export async function createBookmarkAction(input: NewBookmarkInput): Promise<str
   return id;
 }
 
-export interface BookmarkChanges {
-  url?: string;
-  title?: string;
-  /**
-   * El espacio, y **por que no estaba**.
-   *
-   * "Igual que una nota" era la razon que daba `assign-sheet.tsx` para no
-   * ofrecerlo: una nota no se mueve de espacio, asi que un bookmark tampoco. Pero
-   * un bookmark sin clasificar si necesita moverse —el pedido era literal, "deberia
-   * poder moverlo luego a otro sitio si esta sin clasificar"— y el motivo real era
-   * que el contrato de cambios no tenia el campo, no que no se pudiera.
-   *
-   * `null` lo deja **sin asignar**: sin espacio, y solo de quien lo guardo
-   * (`bookmarkSchema.workspaceId` es nullable desde que existe ese estado).
-   */
-  workspaceId?: string | null;
-  folderId?: string | null;
-  collectionId?: string | null;
-  tags?: string[];
-}
-
 /**
  * Guarda un bookmark.
  *
- * Sin `workspaceId`: un bookmark no se muda de espacio, igual que una nota no
- * se mueve entre espacios por un payload de sync. Solo llegan los campos
- * definidos, por la misma razon que en las colecciones.
+ * Solo llegan los campos definidos, por la misma razon que en las colecciones:
+ * un campo ausente significa "no lo toques". El armado del payload vive en
+ * `cambios.ts`, que se puede probar sin el motor offline.
  */
 export async function updateBookmarkAction(
   input: { id: string; baseVersion: number } & BookmarkChanges,
 ): Promise<void> {
-  const cambios: Record<string, unknown> = {};
-  if (input.url !== undefined) cambios["url"] = input.url;
-  if (input.title !== undefined) cambios["title"] = input.title;
-  if (input.workspaceId !== undefined) cambios["workspaceId"] = input.workspaceId;
-  if (input.folderId !== undefined) cambios["folderId"] = input.folderId;
-  if (input.collectionId !== undefined) cambios["collectionId"] = input.collectionId;
-  if (input.tags !== undefined) cambios["tags"] = input.tags;
+  const cambios = cambiosDeBookmark(input);
 
   // La version la lee `localUpdate` de la cache: la del input es la que habia
   // en pantalla cuando se abrio el editor, y ya puede ir por detras.
   await localUpdate("bookmark", input.id, cambios);
+}
+
+/**
+ * Alterna "ya lo lei" y encola el cambio.
+ *
+ * Vive aqui y no en `changes.ts` porque llama a `updateBookmarkAction`: el modulo
+ * de los cambios tiene que seguir sin imports de ejecucion para que su test no
+ * arrastre el motor offline.
+ *
+ * Toma el `Bookmark` entero y no un id porque lo unico que necesita leer es su
+ * `completed`, y el que se esta mirando es el que tiene el estado que el toque
+ * acaba de cambiar. La `version` que viaja aqui es inerte: `localUpdate` la lee
+ * de la cache, no de este input.
+ */
+export async function toggleBookmarkDone(bookmark: Bookmark): Promise<void> {
+  await updateBookmarkAction({
+    id: bookmark.id,
+    baseVersion: bookmark.version,
+    completed: !bookmark.completed,
+  });
 }
 
 /**

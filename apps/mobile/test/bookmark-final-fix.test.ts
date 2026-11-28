@@ -77,6 +77,12 @@ vi.mock("@/lib/api/bookmarks", () => ({
   triggerExtract: (...args: unknown[]) => disparos(...args),
 }));
 
+// La cabecera del lector ahora tambien marca el enlace, y marcar escribe en la
+// cache: `expo-sqlite` no existe en Node. Mismo apunte que `bookmark-menu.test.ts`.
+vi.mock("@/lib/bookmarks/actions", () => ({
+  toggleBookmarkDone: async () => {},
+}));
+
 // La cabecera se captura en vez de perderse: asi se afirma que el boton de
 // abrir-original sale o no sale segun la URL, igual que el del cuerpo.
 vi.mock("@/components/ui/header-action", () => ({
@@ -175,6 +181,8 @@ const BASE: Bookmark = {
   extractionError: null,
   tags: [],
   position: 0,
+  completed: false,
+  priority: "none",
   role: "owner",
   shared: false,
   deletedAt: null,

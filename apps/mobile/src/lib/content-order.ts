@@ -1,4 +1,5 @@
-import type { Collection, Folder, IconRef, List, ListOrderMode, Note } from "@orbit-hub/contracts";
+import type { Bookmark, Collection, Folder, IconRef, List, ListOrderMode, Note } from "@orbit-hub/contracts";
+import { tituloDeBookmark } from "@/lib/bookmarks/title";
 import { normaliseToCompare } from "@/lib/lists/done-match";
 
 /**
@@ -82,6 +83,24 @@ export const toRow = {
     folderId: note.folderId ?? null,
     notePreview: note.plainText,
     icon: note.icon ?? null,
+  }),
+  /**
+   * Un enlace guardado, como una fila mas de lo que se reordena a mano.
+   *
+   * Solo entra por la hoja de orden de una coleccion: la fila de la lista no es
+   * un `ContentRow` —la dibuja `LinkRow`—, pero la `position` que se escribe al
+   * arrastrar es la misma columna que comparten carpetas, listas y notas, y este
+   * es el unico lugar que la convierte en fila. El nombre sale de
+   * `tituloDeBookmark`, que es la regla unica de como se llama un enlace.
+   */
+  bookmark: (bookmark: Bookmark): ContentRow => ({
+    kind: "bookmark",
+    id: bookmark.id,
+    name: tituloDeBookmark(bookmark),
+    position: bookmark.position ?? 0,
+    createdAt: String(bookmark.createdAt ?? ""),
+    folderId: bookmark.folderId ?? null,
+    icon: null,
   }),
 };
 

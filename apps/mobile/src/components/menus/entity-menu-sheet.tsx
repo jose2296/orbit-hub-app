@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
-import type { IconRef, ListKind } from "@orbit-hub/contracts";
+import type { IconRef, ListKind, Priority } from "@orbit-hub/contracts";
 
 import { ExportResultSheet } from "@/components/export/export-result-sheet";
 import { ShareFormContexto, type ShareFormPublicado } from "@/components/shares/share-form-publicado";
@@ -26,6 +26,7 @@ import { IconPage } from "./pages/icon-page";
 import { moveEntityAction } from "@/lib/move/actions";
 import type { DestinoDeMudanza } from "@/lib/move/plan";
 import { MovePage } from "./pages/move-page";
+import { PriorityPage } from "./pages/priority-page";
 import { RenamePage } from "./pages/rename-page";
 import { SharePage } from "./pages/share-page";
 
@@ -47,6 +48,21 @@ export interface MenuHandlers {
   guardarComoPlantilla?: () => void | Promise<void>;
   clasificar?: () => void | Promise<void>;
   abrirOriginal?: () => void | Promise<void>;
+  /**
+   * La urgencia nueva de la entidad, y **la elige la pagina `priority`**.
+   *
+   * No es un `MenuHandlerName` por la misma razon que `crearDentro`:
+   * `ACCIONES.priority` declara `destino: { tipo: "pagina", page: "priority" }`,
+   * asi que el handler no corre en la hoja sino desde adentro de la pagina. El
+   * union de `registry.tsx` son las acciones que el registro apunta con
+   * `destino.tipo === "hoja"`, y esta no es una.
+   *
+   * Y devuelve `void | Promise<void>` como las de escritura —no como
+   * `crearDentro`, que no escribe—: elegir una prioridad si guarda, y la hoja
+   * tiene que poder esperarla para apagar los cuatro botones y avisar el fallo
+   * sin cerrar.
+   */
+  prioridad?: (priority: Priority) => void | Promise<void>;
   /*
     ------------------------------------------------------------------
     `crearDentro`, Y POR QUE NO ES UN `MenuHandlerName`
@@ -508,6 +524,30 @@ export function EntityMenuSheet({
     void correrEnLaPagina(() => handler(icon), otraVez);
   };
 
+  /**
+   * Elegir la urgencia, y **el menu se queda abierto**.
+   *
+   * Es el mismo corredor que el icono y por la misma razon: las cuatro opciones
+   * estan en la misma pantalla para probarlas seguidas, y cerrar en cada toque
+   * obligaria a reabrir el menu para cambiar de opinion. El error se muestra
+   * igual, con su reintento, porque va por el `fallar` que los dos corredores
+   * comparten.
+   *
+   * Y el handler ausente se avisa en vez de esconder la fila: la fila se ofrece
+   * porque el `ctx` dice que puede, asi que un call site que se olvido de pasar
+   * `prioridad` es un fallo de desarrollo y tiene que verse.
+   */
+  const ponerPrioridad = (priority: Priority) => {
+    const otraVez = () => ponerPrioridad(priority);
+    const handler = handlersVivos.prioridad;
+
+    if (!handler) {
+      sinHandler();
+      return;
+    }
+    void correrEnLaPagina(() => handler(priority), otraVez);
+  };
+
   /*
     ------------------------------------------------------------------
     PONER UNA LISTA ADENTRO, Y POR QUE NO ES UN CORREDOR
@@ -880,6 +920,28 @@ export function EntityMenuSheet({
             ) : null}
 
             {/*
+              La prioridad, y **el menu no se cierra al elegirla**.
+
+              `ACCIONES.priority` declara `destino: { tipo: "pagina", page:
+              "priority" }` y `ORDEN_POR_KIND.bookmark` la lista despues de
+              clasificar. El `value` sale del `ctx` y no de un estado de la pagina:
+              la verdad de la prioridad la tiene la entidad, y una copia local se
+              desincroniza en el instante en que el guardado falla —es el mismo
+              argumento que la pagina de icono escribe para su `current`—.
+
+              El `ctx` solo lo trae un enlace, asi que el `?? "none"` es el default
+              del contrato para un kind sin prioridad y no una segunda regla: esa
+              pagina solo se monta para `bookmark`.
+            */}
+            {pagina === "priority" ? (
+              <PriorityPage
+                value={(ctx.kind === "bookmark" ? ctx.entity.priority : undefined) ?? "none"}
+                onPick={ponerPrioridad}
+                trabajando={trabajando}
+              />
+            ) : null}
+
+            {/*
               Poner una lista **adentro**, y la fila vuelve a existir con esto.
 
               `ACCIONES.createHere` declara `destino: { tipo: "pagina", page: "create" }`
@@ -993,6 +1055,12 @@ const SUBTITULO_POR_PAGINA: Partial<Record<Pagina, TranslationKey>> = {
   rename: "common.rename",
   move: "move.subtitle",
   icon: "icons.title",
+  /*
+    `priority` dice lo mismo que la fila que abre la pagina, y esa clave sale del
+    registro: la cabecera de un panel de cuatro palabras no necesita una frase
+    nueva, y dos claves que dicen "Prioridad" son dos que se pueden desincronizar.
+  */
+  priority: "bookmarks.priority",
   delete: "common.delete",
   share: "share.subtitle",
   /*
