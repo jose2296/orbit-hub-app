@@ -3,16 +3,12 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { sinComentarios } from './menus-test-helpers';
+
 const FILA = readFileSync(
   join(process.cwd(), 'src', 'components', 'bookmarks', 'link-row.tsx'),
   'utf8',
 );
-
-function sinComentarios(texto: string): string {
-  return texto
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
-}
 
 /**
  * La fila de un enlace cuando la pantalla ofrece marcarlo.

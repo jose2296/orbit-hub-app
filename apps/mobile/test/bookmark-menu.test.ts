@@ -357,11 +357,18 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
     */
     const mio = menuCtxDeBookmark(BASE)!;
     const viewer = menuCtxDeBookmark({ ...BASE, role: "viewer" })!;
+    const compartido = menuCtxDeBookmark({ ...BASE, role: "editor", shared: true })!;
     const ids = accionesPara(viewer).map((accion) => accion.id);
 
     expect(accionesPara(mio).map((accion) => accion.id)).toContain("priority");
     expect(ids).not.toContain("priority");
     expect(ids, "la regla de prioridad es la de move").not.toContain("move");
+
+    // Y lo compartido conmigo tampoco, que es la otra mitad de la regla de
+    // `move`: no es "el rol no alcanza", es "el enlace no es tuyo".
+    const idsCompartido = accionesPara(compartido).map((accion) => accion.id);
+    expect(idsCompartido).not.toContain("priority");
+    expect(idsCompartido).not.toContain("move");
   });
 });
 

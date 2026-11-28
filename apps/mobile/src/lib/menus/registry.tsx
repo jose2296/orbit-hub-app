@@ -3,6 +3,7 @@ import type { MembershipRole, Priority } from "@orbit-hub/contracts";
 import { shareNodeTypeSchema } from "@orbit-hub/contracts";
 import type { ShareNodeType } from "@orbit-hub/contracts";
 
+import { puedeEscribir } from "@/lib/bookmarks/writability";
 import type { TranslationKey } from "@/lib/i18n/dictionaries";
 
 /**
@@ -403,16 +404,18 @@ export const ACCIONES: Record<string, MenuAccion> = {
     valor no llegaria nunca —o volveria borrado en el pull siguiente—: una fila que
     funciona hasta que sincroniza es peor que una fila que no esta.
 
-    Es la misma regla que `move` (`registry.tsx:463`), y sin `motivo` por el mismo
-    criterio: `move` tampoco lo lleva para este caso, porque la fila simplemente no
-    se ofrece. El `motivo` es para lo que existe y no es tuyo —borrar algo
-    compartido—, no para lo que no puedes hacer en absoluto.
+    Es la misma regla que `move` (`ACCIONES.move`, mas abajo), y por eso no se
+    escribe otra vez: las dos preguntan si este enlace se puede escribir, y la
+    respuesta vive en `puedeEscribir`. Sin `motivo` por el mismo criterio: `move`
+    tampoco lo lleva para este caso, porque la fila simplemente no se ofrece. El
+    `motivo` es para lo que existe y no es tuyo —borrar algo compartido—, no para
+    lo que no puedes hacer en absoluto.
   */
   priority: {
     id: "priority",
     labelKey: "bookmarks.priority",
     icon: "flag-outline",
-    disponible: (ctx) => ctx.kind === "bookmark" && ctx.entity.role !== "viewer",
+    disponible: (ctx) => ctx.kind === "bookmark" && puedeEscribir(ctx.entity),
     destino: { tipo: "pagina", page: "priority" },
   },
 

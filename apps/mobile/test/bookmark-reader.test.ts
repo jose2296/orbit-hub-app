@@ -339,6 +339,19 @@ describe("la cabecera del lector marca el enlace", () => {
     expect(alternar).toHaveBeenCalledWith(estado.bookmark);
   });
 
+  it("un viewer no recibe el boton de marcar: la escritura se rechazaria al sincronizar", () => {
+    // La regla es la de `puedeEscribir`, la misma de la fila y del menu. El
+    // original sigue: leer no escribe.
+    estado.bookmark = { ...BASE, role: "viewer" };
+    estado.isLoading = false;
+
+    const html = pintarCabecera();
+
+    expect(html).not.toContain("bookmark-done-button");
+    expect(html).toContain("bookmark-open-original");
+    expect(botones.has("bookmark-done-button")).toBe(false);
+  });
+
   it("si ya esta leido, el verbo y el glifo se invierten", () => {
     estado.bookmark = { ...BASE, completed: true };
     estado.isLoading = false;

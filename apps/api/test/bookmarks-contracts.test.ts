@@ -154,22 +154,27 @@ describe('los contratos de bookmarks', () => {
   });
 
   it('rechaza una prioridad que no esta en la escala', () => {
-    expect(() =>
-      bookmarkSchema.parse({
-        id: crypto.randomUUID(),
-        version: 1,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-        deletedAt: null,
-        workspaceId: crypto.randomUUID(),
-        folderId: null,
-        collectionId: null,
-        url: 'https://example.com/articulo',
-        position: 0,
-        role: 'editor',
-        shared: false,
-        priority: 'urgent',
-      }),
-    ).toThrow();
+    // Se afirma por donde falla y no por el hecho de que falle: un `toThrow()`
+    // desnudo se come tambien un `role` mal escrito o un `base` roto, y el test
+    // pasaria sin haber mirado la prioridad.
+    const parsed = bookmarkSchema.safeParse({
+      id: crypto.randomUUID(),
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      workspaceId: crypto.randomUUID(),
+      folderId: null,
+      collectionId: null,
+      url: 'https://example.com/articulo',
+      position: 0,
+      role: 'editor',
+      shared: false,
+      priority: 'urgent',
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues).toHaveLength(1);
+    expect(parsed.error?.issues[0]?.path).toEqual(['priority']);
   });
 });

@@ -27,6 +27,7 @@ import { useScreenSpace } from "@/hooks/use-screen-space";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useWorkspaces } from "@/hooks/use-workspaces";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { puedeEscribir } from "@/lib/bookmarks/writability";
 import type { ContentRow } from "@/lib/content-order";
 import { toRow } from "@/lib/content-order";
 import { saveContentOrder } from "@/lib/content-order-save";
@@ -230,6 +231,9 @@ export default function CollectionScreen() {
     puntos fijos, y una etiqueta con el numero lo desborda y deja el menu de la
     coleccion inalcanzable. Un control que se come al que tiene al lado no es un
     control.
+
+    Los dos iconos y la separacion suman 76, que es exactamente lo que queda de
+    esos 96 despues del relleno: **no sobra ni un punto para un tercer control**.
 
     Asi que el conteo viaja en dos mitades, y una sola de ellas se ve:
 
@@ -481,8 +485,14 @@ export default function CollectionScreen() {
                 lo unico que hace es decir que se pulso. Con `showDone` apagado, el
                 enlace sale de la lista en el siguiente render, que es lo que dice
                 "esto ya esta leido".
+
+                La misma guarda que la prioridad y que `move`: un viewer no recibe
+                el control, porque la escritura se rechazaria en el servidor y el
+                fallo no se veria hasta sincronizar.
               */
-              onToggleDone={() => void toggleBookmarkDone(bookmark)}
+              onToggleDone={
+                puedeEscribir(bookmark) ? () => void toggleBookmarkDone(bookmark) : undefined
+              }
             />
           ))}
         </View>

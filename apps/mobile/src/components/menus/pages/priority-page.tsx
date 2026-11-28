@@ -107,6 +107,8 @@ export function PriorityPage({ value, onPick, trabajando }: PriorityPageProps) {
               accessibilityLabel={t(`items.priority.${option}`)}
               onPress={() => onPick(option)}
               style={({ pressed }) => ({
+                minHeight: theme.spacing.xxl,
+                justifyContent: "center",
                 paddingHorizontal: theme.spacing.md,
                 paddingVertical: theme.spacing.xs,
                 borderRadius: theme.radius.pill,

@@ -3,6 +3,7 @@ import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import { PRIORITY_RANK } from "@/lib/lists/item-presentation";
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
 import type { CachedEntity } from "@/lib/offline";
 
@@ -144,12 +145,21 @@ export function applyBookmarkFilters(
   });
 }
 
-const PRIORITY_RANK: Record<Bookmark["priority"], number> = {
-  none: 0,
-  low: 1,
-  medium: 2,
-  high: 3,
-};
+/*
+  `position` cero significa "sin colocar", y no es el primer sitio.
+
+  Es el valor que escribe `newBookmark` y el default de la columna, asi que casi
+  todo enlace recien guardado llega con cero. Ordenarlo por el numero crudo lo
+  pondria encima de todo lo que la persona ya habia ordenado, y la primera vez
+  que abriera la hoja de reordenar arrastraria ese orden equivocado a la columna.
+  Se usa el mismo centinela que `content-order.ts`, para que las dos pantallas
+  que ordenan `position` digan lo mismo.
+*/
+const PLACED_AFTER = Number.MAX_SAFE_INTEGER;
+
+function manualRank(bookmark: Bookmark): number {
+  return bookmark.position > 0 ? bookmark.position : PLACED_AFTER;
+}
 
 /**
  * Bookmarks de una lista, en el orden que pida la pantalla.
@@ -167,7 +177,7 @@ export function sortBookmarks(
   switch (mode) {
     case "manual":
       return copy.sort(
-        (a, b) => a.position - b.position || b.updatedAt.localeCompare(a.updatedAt),
+        (a, b) => manualRank(a) - manualRank(b) || b.updatedAt.localeCompare(a.updatedAt),
       );
     case "priority":
       return copy.sort(

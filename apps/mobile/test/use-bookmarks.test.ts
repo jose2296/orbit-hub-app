@@ -233,6 +233,20 @@ describe('estado y orden', () => {
     expect(sortBookmarks([a, b], 'manual').map((x) => x.id)).toEqual(['b', 'a']);
   });
 
+  it('un enlace sin colocar va despues del colocado, aunque su position sea cero', () => {
+    // `position` cero es el valor que escribe `newBookmark` y el default de la
+    // columna, y significa "todavia no tiene sitio", no "el primero". Si se
+    // ordenara por el numero crudo, cada enlace guardado desde hoy saltaria
+    // encima de lo que la persona ya habia ordenado.
+    const colocado: Bookmark = { ...BASE, id: 'colocado', position: 1 };
+    const sinColocar: Bookmark = { ...BASE, id: 'sin-colocar', position: 0 };
+
+    expect(sortBookmarks([sinColocar, colocado], 'manual').map((b) => b.id)).toEqual([
+      'colocado',
+      'sin-colocar',
+    ]);
+  });
+
   it('a igual position manda lo ultimo guardado', () => {
     // Sin esto el desempate de `manual` nunca se ejecuta: el test de arriba
     // usa posiciones distintas y no llega a el.

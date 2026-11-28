@@ -101,6 +101,13 @@ describe("la prioridad que esta elegida se ve", () => {
     expect(codigo).toMatch(/accessibilityState=\{\{ selected: activo \}\}/);
   });
 
+  it("las pildoras miden el alto minimo del selector que copian", () => {
+    // Con relleno vertical y texto salian unos 26 puntos; el selector de la hoja
+    // de la tarea (`item-edit-sheet.tsx`) mide 32. Dos alturas para la misma
+    // eleccion se notan al pasar de una hoja a la otra.
+    expect(codigo).toMatch(/minHeight: theme\.spacing\.xxl/);
+  });
+
   it("la pagina no se guarda una copia del valor", () => {
     /*
       La verdad de la prioridad la tiene la entidad, y una copia local se

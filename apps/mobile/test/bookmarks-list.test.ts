@@ -164,6 +164,9 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
     // La fila avisa; el almacen lo toca la pantalla, igual que en la coleccion.
     expect(pantalla).toContain("onToggleDone");
     expect(pantalla).toContain("void toggleBookmarkDone(bookmark)");
+    // Y solo si el enlace se puede escribir: un viewer no recibe una casilla que
+    // el servidor va a rechazar en el proximo push.
+    expect(pantalla).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
   });
 
   it("con todo hecho y escondido, el vacio lo dice y ofrece verlo", () => {

@@ -603,6 +603,12 @@ describe("la lista de enlaces es la de T4, con su menu de fila", () => {
     expect(fuente).not.toContain("ANCHO_RESERVADO");
   });
 
+  it("la casilla de estado solo se ofrece si el enlace se puede escribir", () => {
+    // La misma guarda que la lista y que el lector: el viewer no recibe un
+    // control cuya escritura el servidor rechaza al sincronizar.
+    expect(codigo()).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
+  });
+
   it("y el nombre de un enlace sale del archivo que tiene la regla", () => {
     // `tituloDeBookmark` y `hostDe` viven en `lib/menus/bookmark` porque quien
     // nombra un enlace los toma de ahi, y ahora quien lo nombra es la fila. Esta

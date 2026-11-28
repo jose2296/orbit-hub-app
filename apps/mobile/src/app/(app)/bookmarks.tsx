@@ -19,6 +19,7 @@ import { useBookmarkView } from "@/hooks/use-bookmark-view";
 import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { puedeEscribir } from "@/lib/bookmarks/writability";
 import { useTranslation } from "@/lib/i18n";
 import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
 import { useTheme } from "@/theme";
@@ -251,8 +252,14 @@ export default function BookmarksListScreen() {
                 La fila no escribe: avisa que se pulso y la pantalla decide. Con los
                 hechos ocultos, el enlace sale de la lista en el siguiente render,
                 que es lo que dice "esto ya esta leido".
+
+                Y solo se ofrece si el enlace se puede escribir: un viewer veria la
+                casilla moverse y el servidor rechazaria la escritura en el proximo
+                push, que es el fallo mudo que la prioridad ya no tiene.
               */
-              onToggleDone={() => void toggleBookmarkDone(bookmark)}
+              onToggleDone={
+                puedeEscribir(bookmark) ? () => void toggleBookmarkDone(bookmark) : undefined
+              }
             />
           ))}
         </View>

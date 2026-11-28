@@ -62,7 +62,14 @@ export function orderItems(items: ListItem[], mode: ListOrderMode): ListItem[] {
   }
 }
 
-const PRIORITY_RANK = { none: 0, low: 1, medium: 2, high: 3 } as const;
+/**
+ * El numero que ordena la escala, y **uno solo para la app**.
+ *
+ * Vive aqui y no en la pantalla que ordena porque "que va primero" es la misma
+ * pregunta para una tarea y para un enlace, y dos copias del mapa se
+ * desincronizan sin que el typecheck lo note.
+ */
+export const PRIORITY_RANK = { none: 0, low: 1, medium: 2, high: 3 } as const;
 
 /**
  * The tone each urgency wears, and **one map for the whole app**.
