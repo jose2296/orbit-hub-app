@@ -1273,6 +1273,14 @@ export class SyncService {
             title: (payload['title'] as string) ?? '',
             tags: Array.isArray(payload['tags']) ? (payload['tags'] as string[]) : [],
             position: (payload['position'] as number) ?? 0,
+            // La misma regla que el sanitizador, aplicada otra vez porque esta
+            // fila fija el default: el payload sanitizado omite los campos que el
+            // cliente no manda, y un bookmark que nace sin ellos tiene que caer
+            // en los defaults de la columna, no en `undefined`.
+            completed: payload['completed'] === true,
+            priority: ['none', 'low', 'medium', 'high'].includes(String(payload['priority']))
+              ? (payload['priority'] as 'none' | 'low' | 'medium' | 'high')
+              : ('none' as const),
             document: '',
             plainText: '',
             extractionState: 'pending' as const,

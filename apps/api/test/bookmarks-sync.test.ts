@@ -459,6 +459,75 @@ describe('el ciclo de update y delete de un bookmark', () => {
   });
 });
 
+describe('el estado y la prioridad viajan por sync', () => {
+  it('un update guarda completed y priority, y el pull los devuelve', async () => {
+    // Sin la entrada en `SYNC_WRITABLE_FIELDS.bookmark` el push responde
+    // `applied` con la version sumada y no escribe nada. El sintoma en el movil
+    // es el peor de los posibles: el interruptor de "ya lo lei" y el selector de
+    // prioridad se ven funcionar y vuelven a su valor anterior en el siguiente
+    // pull, sin un solo error en ninguna parte.
+    const user = await createVerifiedUser(api);
+    const workspace = await createWorkspace(user, 'Personal');
+    const bookmark = await createBookmark(user, workspace.id);
+
+    const response = await push(user, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: bookmark.id,
+        baseVersion: bookmark.version,
+        payload: { completed: true, priority: 'high' },
+      }),
+    ]);
+    expect(response.body.data.results[0].status).toBe('applied');
+
+    const record = row(await pull(user), 'bookmark', bookmark.id);
+    expect(record?.completed).toBe(true);
+    expect(record?.priority).toBe('high');
+  });
+
+  it('el create tambien los guarda: la fila se arma campo por campo', async () => {
+    // El camino de creacion recibe el payload ya sanitizado pero no hace spread de
+    // el: construye `fila` con una linea por campo. Si los dos nuevos no estan
+    // ahi, un bookmark que nace completado y con prioridad se guarda con los
+    // defaults de la columna y el primer test no alcanza a verlo.
+    const user = await createVerifiedUser(api);
+    const workspace = await createWorkspace(user, 'Personal');
+
+    const bookmark = await createBookmark(user, workspace.id, {
+      completed: true,
+      priority: 'low',
+    });
+
+    const record = row(await pull(user), 'bookmark', bookmark.id);
+    expect(record?.completed).toBe(true);
+    expect(record?.priority).toBe('low');
+  });
+
+  it('una prioridad desconocida cae a none en vez de tumbar el push', async () => {
+    // Un cliente de una version futura con un cuarto valor no pierde el enlace
+    // por un campo que no es suyo. La regla ya vive en el sanitizador y la
+    // creacion la repite sobre su fila; lo que se vigila aca es que las dos
+    // coincidan y que el push siga respondiendo `applied`.
+    const user = await createVerifiedUser(api);
+    const workspace = await createWorkspace(user, 'Personal');
+    const bookmark = await createBookmark(user, workspace.id);
+
+    const response = await push(user, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: bookmark.id,
+        baseVersion: bookmark.version,
+        payload: { priority: 'urgent' },
+      }),
+    ]);
+
+    expect(response.body.data.results[0].status).toBe('applied');
+    expect(row(await pull(user), 'bookmark', bookmark.id)?.priority).toBe('none');
+  });
+});
+
 describe('la coleccion manda, y no de otro espacio', () => {
   it('un bookmark con la coleccion de otro espacio se rechaza, y no se crea', async () => {
     // Esta rama es `findColeccionDeEsteEspacio` y es distinta de la del destino
