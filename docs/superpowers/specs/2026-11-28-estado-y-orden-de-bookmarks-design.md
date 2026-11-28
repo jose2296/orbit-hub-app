@@ -38,9 +38,12 @@ primero" (`app/(app)/collection/[collectionId].tsx:213-220`). Ese comentario es 
 este trabajo lo reemplaza por criterios explícitos elegidos por la persona, y por eso el orden deja
 de ser un accidente del hook y pasa a ser un parámetro.
 
-**Los enlaces ya son "contenido" para el orden común.** `ContentRow` incluye `kind: "bookmark"`
-(`lib/content-order.ts:12-35`) y `lib/content-order-save.ts` persiste un orden manual. La fila de un
-bookmark en el árbol de un espacio ya usa ese camino; la colección es la que no.
+**El orden común ya conoce las filas de enlace, a medias.** `ContentRow` incluye `kind: "bookmark"`
+(`lib/content-order.ts:12-35`) y `lib/content-order-save.ts` persiste un orden manual para una fila
+que diga `bookmark`, pero `toRow` **no tiene** `toRow.bookmark`: la mitad de la plomería existe y la
+otra hay que escribirla (tarea 5). `content-order.ts` además define `position: 0` como "sin colocar,
+va al final" (`PLACED_AFTER`), y ese es el invariante que el orden manual de los bookmarks tiene que
+respetar, no invertir.
 
 **No hay hoja de edición de un bookmark.** Lo único que se puede cambiar hoy es el título, por
 `updateBookmarkAction` (`lib/bookmarks/actions.ts:133-147`), y el menu del registro solo ofrece
@@ -138,7 +141,7 @@ momento en que uno termina de leer y quiere marcarlo sin volver a la lista.
 `LinkRow` gana dos cosas, y con las piezas que ya existen:
 
 - Un control de estado a la izquierda que alterna con un toque. Un enlace hecho se dibuja apagado
-  (título y host atenuados) y conserva su sitio en el orden elegido: marcarlo no lo mueve de lugar
+  (el título atenuado) y conserva su sitio en el orden elegido: marcarlo no lo mueve de lugar
   debajo del dedo.
 - El chip de prioridad junto a las etiquetas, con los mismos colores, iconos y textos que
   `task-row.tsx` —incluidas las etiquetas `items.priority.*`, que ya existen y no se duplican.

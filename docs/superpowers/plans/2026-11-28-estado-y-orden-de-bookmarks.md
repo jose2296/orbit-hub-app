@@ -657,7 +657,7 @@ En la pantalla, con el mismo `ReorderSheet` que montan `list/[listId].tsx` y `bo
 />
 ```
 
-`ordenManual` son **todos** los bookmarks de la colección en `position` ascendente, hechos incluidos: el orden manual es una propiedad de la colección y no de la mitad visible, la misma regla que el comentario de `list/[listId].tsx:1015-1022` explica para las tareas. El botón "Reordenar" aparece en la hoja de filtros junto al toggle y al criterio, y no en la cabecera: ya hay un botón ahí y dos iconos sin texto en una cabecera de móvil son dos iconos que nadie distingue.
+`ordenManual` son **todos** los bookmarks de la colección en orden manual, hechos incluidos: el orden manual es una propiedad de la colección y no de la mitad visible, la misma regla que el comentario de `list/[listId].tsx:1015-1022` explica para las tareas. **Y `position: 0` significa "sin colocar" y va al final**, como `PLACED_AFTER` en `content-order.ts:110-121`: ordenar por `position` ascendente a secas pone arriba de todo cada enlace recién guardado, que es el valor por defecto de la columna. El botón "Reordenar" aparece en la hoja de filtros junto al toggle y al criterio, y no en la cabecera: ya hay un botón ahí, el fit de los dos iconos es exacto, y dos iconos sin texto en una cabecera de móvil son dos iconos que nadie distingue.
 
 - [ ] **Step 6: Run tests and verify on the web**
 
