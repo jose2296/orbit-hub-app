@@ -62,6 +62,10 @@ export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null
       // una oportunidad mas de colar un `role: string`.
       role: bookmark.role,
       shared: bookmark.shared,
+      // La urgencia viaja en el `ctx` porque la pagina `priority` la necesita
+      // para marcar la que esta elegida, y `MenuEntity.priority` es opcional: la
+      // llena el call site que conoce el contrato, que es este.
+      priority: bookmark.priority,
     },
     // Sin `export`: no hay endpoint de exportar un enlace, y por eso la fila no
     // se ofrece en vez de ofrecerse y fallar al tocarla. `access` lo declara el
@@ -94,6 +98,10 @@ export function handlersDeBookmark(
       : {}),
     rename: (title) =>
       updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, title }),
+    // La urgencia, por la misma accion que el renombrar: local-first y con la
+    // version que habia cuando se abrio el menu, que `localUpdate` vuelve a leer.
+    prioridad: (priority) =>
+      updateBookmarkAction({ id: bookmark.id, baseVersion: bookmark.version, priority }),
     borrar: () => deleteBookmarkAction(bookmark.id),
     // Solo si la pantalla lo pasa: la fila de la lista no clasifica porque un
     // enlace de la lista ya esta clasificado, y una accion opcional que no llega

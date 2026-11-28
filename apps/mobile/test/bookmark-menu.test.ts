@@ -235,6 +235,15 @@ describe("el ctx de un enlace sale del contrato, normalizado una sola vez", () =
     expect(ctx?.entity.role).toBe("viewer");
     expect(ctx?.entity.shared).toBe(true);
   });
+
+  it("la prioridad viaja en el ctx, que es de donde la pagina marca la elegida", () => {
+    // `MenuEntity.priority` es opcional porque el registro no conoce el contrato
+    // de ninguna entidad; el unico que lo conoce es este adaptador. Si dejara de
+    // pasarla, la pagina de prioridad se dibujaria siempre con "ninguna" marcada
+    // y la escritura seguiria funcionando: un fallo que no rompe nada.
+    expect(menuCtxDeBookmark(BASE)?.entity.priority).toBe("none");
+    expect(menuCtxDeBookmark({ ...BASE, priority: "high" })?.entity.priority).toBe("high");
+  });
 });
 
 describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", () => {
@@ -257,7 +266,7 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
   const ofrecibles = (): string[] =>
     accionesPara(menuCtxDeBookmark(BASE)!).filter(puedeOfrecerse).map((accion) => accion.id);
 
-  it("hoy son abrir original, renombrar, clasificar, compartir, acceso y eliminar", () => {
+  it("hoy son abrir original, renombrar, clasificar, prioridad, compartir, acceso, mover y eliminar", () => {
     // `share` entra con la T10. No cambio el filtro ni el call site: cambio que
     // `shareNodeTypeSchema` admita `bookmark`, y el registro decide con `nodeTypeDe`.
     // Esta asercion es una fotografia y por eso dice "hoy": la version anterior
@@ -269,7 +278,22 @@ describe("el menu de un enlace ofrece lo que la hoja sabe montar, y nada mas", (
     // depende de `caps` sino de un handler que el `ctx` no lleva. Asi que esta
     // fila sale siempre para un bookmark, y es el ADAPTADOR el que decide si la
     // ofrece — que es lo que afirma el test de al lado.
-    expect(ofrecibles()).toEqual(["openOriginal", "rename", "classify", "share", "access", "move", "delete"]);
+    //
+    // `priority` entra con la pagina que la elige (`priority-page.tsx`): la fila
+    // crece para que la lista deje de mostrar una urgencia que nadie podia
+    // cambiar. Va despues de `classify` porque primero se decide donde va el
+    // enlace y despues cuanto corre, y el orden es el de `ORDEN_POR_KIND`, no
+    // uno nuevo de este archivo.
+    expect(ofrecibles()).toEqual([
+      "openOriginal",
+      "rename",
+      "classify",
+      "priority",
+      "share",
+      "access",
+      "move",
+      "delete",
+    ]);
   });
 
   it("acceso se ofrece desde que su pagina existe, y sin tocar el registro", () => {
@@ -341,8 +365,39 @@ describe("los handlers escriben con las acciones que ya existen", () => {
     });
   });
 
+  it("la prioridad se escribe con la accion que ya existe, y no con una propia", async () => {
+    // La `baseVersion` viaja igual que en el renombrar —`localUpdate` la vuelve a
+    // leer de la cache, asi que es inerte y no una apuesta— y el campo es
+    // `priority`, el que `cambiosDeBookmark` sabe mandar al servidor.
+    await handlersDeBookmark(BASE)?.prioridad?.("high");
+
+    expect(acciones.updateBookmarkAction).toHaveBeenCalledWith({
+      id: "b1",
+      baseVersion: 7,
+      priority: "high",
+    });
+  });
+
   it("sin enlace no hay handlers, en vez de unos que no hacen nada", () => {
     expect(Object.keys(handlersDeBookmark(null)).length).toBe(0);
+  });
+});
+
+describe("la prioridad la declara solo el enlace, y su pagina esta montada", () => {
+  it("ningun otro kind la declara", () => {
+    // Es la misma regla que `classify`: por kind y no por capacidad, porque es la
+    // unica entidad del contrato con un campo `priority`. Un kind que la declarara
+    // ofreceria una pagina que no tiene valor que marcar.
+    for (const kind of Object.keys(ORDEN_POR_KIND) as (keyof typeof ORDEN_POR_KIND)[]) {
+      expect(ORDEN_POR_KIND[kind].includes("priority"), kind).toBe(kind === "bookmark");
+    }
+  });
+
+  it("la fila lleva a una pagina que la hoja monta, y no a un hueco", () => {
+    // `PAGINAS_MONTADAS` es lo que `puedeOfrecerse` cruza: sin la entrada, la fila
+    // se filtra entera y la prioridad deja de poder elegirse sin que nada falle.
+    expect(ACCIONES.priority?.destino).toEqual({ tipo: "pagina", page: "priority" });
+    expect(paginasMontadas()).toContain("priority");
   });
 });
 

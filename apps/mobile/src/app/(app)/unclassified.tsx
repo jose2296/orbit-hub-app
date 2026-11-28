@@ -89,6 +89,21 @@ export default function UnclassifiedScreen() {
   const grupos = useMemo(() => agruparHuerfanos(bookmarks), [bookmarks]);
 
   /*
+    El enlace que el menu pinta, **derivado de la lista y no de la foto**.
+
+    `menuAbierto` es el objeto del render en que se toco la fila, y la cache
+    devuelve objetos nuevos en cada relectura. Con el menu abierto —la pagina de
+    prioridad no lo cierra, para probar varias sin reabrirlo— escribir no cambiaba
+    el `ctx`: la fila mostraba la prioridad nueva y el selector del menu seguia
+    marcando la anterior. Derivarlo del id deja una sola verdad, que es la
+    entidad, y el `??` cubre que el enlace deje de estar en el inbox con el menu
+    abierto —pasa al clasificarlo—: ahi se sigue pintando la foto.
+  */
+  const enlaceEnElMenu = menuAbierto
+    ? (bookmarks.find((bookmark) => bookmark.id === menuAbierto.id) ?? menuAbierto)
+    : null;
+
+  /*
     `filas` **se fue**: el nombre que cae al host, el subtitulo que junta host y
     estado y el punto del estado los decide `LinkRow`, que es la misma fila que
     pintan la lista y la coleccion. Este mapa era la fila otra vez, con dos de sus
@@ -174,19 +189,19 @@ export default function UnclassifiedScreen() {
         inbox y el de la lista no pueden empezar a diferir.
       */}
       <EntityMenuSheet
-        ctx={menuCtxDeBookmark(menuAbierto)}
+        ctx={menuCtxDeBookmark(enlaceEnElMenu)}
         handlers={handlersDeBookmark(
-          menuAbierto,
-          menuAbierto
+          enlaceEnElMenu,
+          enlaceEnElMenu
             ? () =>
                 setAClasificar({
-                  id: menuAbierto.id,
-                  version: menuAbierto.version,
-                  workspaceId: menuAbierto.workspaceId,
-                  folderId: menuAbierto.folderId,
-                  collectionId: menuAbierto.collectionId,
-                  title: menuAbierto.title,
-                  url: menuAbierto.url,
+                  id: enlaceEnElMenu.id,
+                  version: enlaceEnElMenu.version,
+                  workspaceId: enlaceEnElMenu.workspaceId,
+                  folderId: enlaceEnElMenu.folderId,
+                  collectionId: enlaceEnElMenu.collectionId,
+                  title: enlaceEnElMenu.title,
+                  url: enlaceEnElMenu.url,
                 })
             : undefined,
         )}

@@ -188,6 +188,22 @@ export default function CollectionScreen() {
   } = useBookmarkView(todos);
 
   /*
+    El enlace que el menu pinta, **derivado de la lista y no de la foto**.
+
+    `enlaceConMenu` es el objeto del render en que se toco la fila, y la cache
+    devuelve objetos nuevos en cada relectura. Con el menu abierto —la pagina de
+    prioridad no lo cierra, para probar varias sin reabrirlo— escribir no cambiaba
+    el `ctx`: la fila mostraba la prioridad nueva y el selector del menu seguia
+    marcando la anterior. Se deriva del id contra `todos`, que es la lista sin
+    filtrar de esta coleccion, asi que la verdad sigue siendo la entidad; y el
+    `??` cubre que el enlace deje de estar con el menu abierto, donde se sigue
+    pintando la foto.
+  */
+  const enlaceEnElMenu = enlaceConMenu
+    ? (todos.find((bookmark) => bookmark.id === enlaceConMenu.id) ?? enlaceConMenu)
+    : null;
+
+  /*
     El menu de la coleccion, en la cabecera. El `null` cuando no hay coleccion es
     lo que hacen las dos pantallas del modelo: tres puntitos que abren el menu de
     nada son un boton sin destino.
@@ -552,8 +568,8 @@ export default function CollectionScreen() {
         onClose={() => setColeccionConMenu(null)}
       />
       <EntityMenuSheet
-        ctx={menuCtxDeBookmark(enlaceConMenu)}
-        handlers={handlersDeBookmark(enlaceConMenu)}
+        ctx={menuCtxDeBookmark(enlaceEnElMenu)}
+        handlers={handlersDeBookmark(enlaceEnElMenu)}
         onClose={() => setEnlaceConMenu(null)}
       />
     </Screen>
