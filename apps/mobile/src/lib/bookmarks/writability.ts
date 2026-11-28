@@ -22,7 +22,23 @@ import type { Bookmark } from "@orbit-hub/contracts";
  * es lo que dice que el nodo es de otra persona: la regla es la de `move`, que
  * no ofrece sacar de su espacio algo que no es tuyo. Un enlace compartido
  * conmigo se lee, pero no se reordena ni se le cambia la urgencia.
+ *
+ * ------------------------------------------------------------------
+ * Y POR QUE UN ENLACE SIN ESPACIO SE ESCRIBE AUNQUE DIGA `viewer`
+ * ------------------------------------------------------------------
+ *
+ * Porque ese `viewer` no es un permiso, es un campo que el servidor no puede
+ * calcular: `accessOf` necesita una membresia que leer y un bookmark sin
+ * `workspaceId` no tiene ninguna. Lo que si hay es un `ownerId`, el pull filtra
+ * por el y el push lo comprueba con `assertOwnsUnassigned`, asi que el enlace
+ * solo llega al aparato de su dueno. Leer ese rol como "solo lectura" dejaba el
+ * control sin dibujar justo en "sin clasificar", que es donde viven estos
+ * enlaces, y la escritura que la pantalla no ofrecia era una que el servidor
+ * aceptaba.
  */
-export function puedeEscribir(bookmark: Pick<Bookmark, "role" | "shared">): boolean {
+export function puedeEscribir(
+  bookmark: Pick<Bookmark, "role" | "shared" | "workspaceId">,
+): boolean {
+  if (bookmark.workspaceId === null) return true;
   return !bookmark.shared && bookmark.role !== "viewer";
 }

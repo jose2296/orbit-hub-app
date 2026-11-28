@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import type { Bookmark, BookmarkExtractionState } from "@orbit-hub/contracts";
 
 import { Badge } from "@/components/ui/badge";
+import type { IconName } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
 import { ANCHO_RESERVADO, MenuButton } from "@/components/ui/menu-button";
 import { SwipeRow, type SwipeRowGuard } from "@/components/ui/swipe-row";
@@ -232,6 +233,26 @@ export function LinkRow({
 
   return (
     <SwipeRow
+      /*
+        Arrastrar la fila hacia la derecha la marca, y hacia la izquierda abre el
+        menu: el mismo gesto y las mismas palabras que `TaskRow`, que es la fila
+        de una tarea en la lista. En un telefono, marcar es un gesto de una mano,
+        y la casilla —44 puntos al lado del titulo— sigue estando para quien
+        apunta; las dos acciones son la misma, `onToggleDone`, y no una copia que
+        escriba por su cuenta.
+      */
+      releaseLabel={t("swipe.release")}
+      leftAction={
+        onToggleDone
+          ? {
+              key: "toggle",
+              label: bookmark.completed ? t("swipe.undone") : t("swipe.done"),
+              icon: (bookmark.completed ? "arrow-undo-outline" : "checkmark") as IconName,
+              tone: (bookmark.completed ? "warning" : "success") as "warning" | "success",
+              onPress: onToggleDone,
+            }
+          : undefined
+      }
       actions={[
         { key: "options", label: t("swipe.options"), icon: "ellipsis-horizontal", onPress: onMenu },
       ]}

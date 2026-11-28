@@ -62,4 +62,26 @@ describe('la fila de enlace muestra estado y prioridad', () => {
   it('sin `onToggleDone` no se dibuja el control', () => {
     expect(codigo).toMatch(/\{onToggleDone \? \(/);
   });
+
+  it('deslizar la fila la marca, como en la lista de tareas', () => {
+    /*
+      `SwipeRow.leftAction` es el gesto que ya usa `TaskRow`: arrastrar a la
+      derecha marca (o desmarca) y a la izquierda abre el menu. Sin `leftAction`,
+      el unico camino para marcar era la casilla, y en un movil eso es punteria:
+      el gesto es el que se usa con una mano y sin mirar.
+
+      La accion es la **misma** que la casilla —`onToggleDone`, no una copia que
+      escriba por su cuenta— y su verbo se invierte con el estado, igual que la
+      etiqueta accesible.
+    */
+    const swipe = codigo.match(/<SwipeRow\b([\s\S]*?)>/)?.[1] ?? '';
+
+    expect(swipe, 'el `SwipeRow` cambio de forma').not.toBe('');
+    expect(swipe).toContain('leftAction={');
+    expect(swipe).toMatch(/onToggleDone/);
+    expect(swipe).toMatch(
+      /bookmark\.completed\s*\?\s*t\("swipe\.undone"\)\s*:\s*t\("swipe\.done"\)/,
+    );
+    expect(swipe).toMatch(/onPress:\s*onToggleDone/);
+  });
 });

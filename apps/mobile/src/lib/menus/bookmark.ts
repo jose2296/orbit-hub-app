@@ -66,6 +66,9 @@ export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null
       // para marcar la que esta elegida, y `MenuEntity.priority` es opcional: la
       // llena el call site que conoce el contrato, que es este.
       priority: bookmark.priority,
+      // Y el espacio por la misma via, porque `null` —un enlace personal— es lo
+      // que `puedeEscribir` necesita para ofrecer la prioridad y el estado.
+      workspaceId: bookmark.workspaceId,
     },
     // Sin `export`: no hay endpoint de exportar un enlace, y por eso la fila no
     // se ofrece en vez de ofrecerse y fallar al tocarla. `access` lo declara el

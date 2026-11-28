@@ -125,6 +125,17 @@ export interface MenuEntity {
   role: MembershipRole;
   shared: boolean;
   /**
+   * El espacio del enlace, **solo donde lo hay**.
+   *
+   * Opcional por la misma razon que `priority`: el registro no conoce el contrato
+   * de ninguna entidad y el adaptador del enlace es el unico que puede copiarlo.
+   * `null` es un enlace personal —sin espacio— y es un dato, no un ausente: es lo
+   * que `puedeEscribir` lee para saber que solo llega a su dueno. Un kind que no
+   * lo pase deja el campo sin definir, y el registro trata ese ausente como "no
+   * se puede escribir" en vez de adivinarlo.
+   */
+  workspaceId?: string | null;
+  /**
    * La prioridad de la entidad, **solo donde la tiene**.
    *
    * Opcional por el mismo criterio que `caps.openOriginal`, que solo existe donde
@@ -415,7 +426,18 @@ export const ACCIONES: Record<string, MenuAccion> = {
     id: "priority",
     labelKey: "bookmarks.priority",
     icon: "flag-outline",
-    disponible: (ctx) => ctx.kind === "bookmark" && puedeEscribir(ctx.entity),
+    /*
+      El `workspaceId` es obligatorio para la regla —`null` es un enlace personal
+      y solo llega a su dueno—, y el `ctx` lo trae opcional porque el registro no
+      conoce el contrato de todas las entidades. Un adaptador que lo olvide deja
+      la fila sin ofrecer: es el lado seguro, porque ofrecerla de mas es el fallo
+      que se paga en el push con un 403 que nadie ve.
+    */
+    disponible: (ctx) => {
+      if (ctx.kind !== "bookmark") return false;
+      const { workspaceId } = ctx.entity;
+      return workspaceId !== undefined && puedeEscribir({ ...ctx.entity, workspaceId });
+    },
     destino: { tipo: "pagina", page: "priority" },
   },
 
