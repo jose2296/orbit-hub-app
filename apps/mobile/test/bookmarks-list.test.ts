@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { dictionaries } from "@/lib/i18n/dictionaries";
 
+import { sinComentarios } from "./menus-test-helpers";
+
 const RAIZ = join(process.cwd(), "src");
 
 function fuente(ruta: string): string {
@@ -94,7 +96,14 @@ describe("la lista sigue el molde sin inventar patrones", () => {
 
 describe("el inbox esconde los hechos y ordena como la coleccion", () => {
   const pantalla = fuente(join("app", "(app)", "bookmarks.tsx"));
-  const control = fuente(join("components", "bookmarks", "bookmark-view-sheet.tsx"));
+  /*
+    El control se lee **sin comentarios**, como su gemelo de `collection-screen.test.ts`.
+    Con el fuente crudo, un comentario que mencione `iconOnly` —y este archivo tiene
+    uno que explica justamente eso— mantendria el guard en verde con la prop
+    borrada: el guard diria "el embudo es icono solo" leyendo la prosa que dice que
+    deberia serlo.
+  */
+  const control = sinComentarios(fuente(join("components", "bookmarks", "bookmark-view-sheet.tsx")));
 
   it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
     // La misma regla que la coleccion, y por el mismo motivo: filtro de hechos,

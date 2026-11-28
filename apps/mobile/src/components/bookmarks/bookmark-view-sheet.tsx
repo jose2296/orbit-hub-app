@@ -118,6 +118,16 @@ export interface BookmarkHiddenStripProps {
  * "2 hechos ocultos"— y no un "2 ocultos" pelado: lo que se esconde es un hecho, y
  * el numero sin el sustantivo obliga a abrir la hoja para saber de que habla.
  *
+ * ------------------------------------------------------------------
+ * Y POR QUE LLEVA UN ALTO MINIMO
+ * ------------------------------------------------------------------
+ *
+ * Porque su contenido no llega al suelo de toque: una `caption` mide 18 de linea y
+ * dos `xs` de relleno son 26, que es menos que el boton mas chico de la app (36,
+ * `size="sm"`) y bastante menos que los 44 que necesita un dedo. El alto sale del
+ * token mas cercano **por arriba** —`xxxl` es 48— y no de un numero suelto: el
+ * texto no crece, crece la caja que se puede pulsar.
+ *
  * La condicion —hay ocultos y no se estan mostrando— la pone quien la monta: esta
  * franja no sabe si la vista muestra hechos o no, y preguntarlo aqui seria una
  * segunda copia de esa decision.
@@ -141,6 +151,7 @@ export function BookmarkHiddenStrip({
         flexDirection: "row",
         alignItems: "center",
         gap: theme.spacing.xs,
+        minHeight: theme.spacing.xxxl,
         paddingVertical: theme.spacing.xs,
         paddingHorizontal: theme.spacing.sm,
         borderRadius: theme.radius.sm,
