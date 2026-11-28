@@ -4,11 +4,13 @@
 
 **Goal:** que marcar un enlace como hecho funcione en todas las pantallas, se pueda hacer deslizando como en la lista de tareas, y el listado se pueda filtrar por pendientes, hechos o todo.
 
-**Architecture:** tres cambios sobre lo que ya existe. La regla de escritura deja de tratar a un bookmark personal como de solo lectura. La fila toma `leftAction` de `SwipeRow`, igual que `TaskRow`. La preferencia booleana `showDone` se reemplaza por un trío `pending | done | all`, con migración de la clave vieja.
+**Architecture:** tres cambios sobre lo que ya existe. La fila toma `leftAction` de `SwipeRow`, igual que `TaskRow`, y la pantalla de "sin clasificar" —donde vivía el bug— pasa a pasar `onToggleDone`, que es lo que faltaba. La preferencia booleana `showDone` se reemplaza por un trío `pending | done | all`, con migración de la clave vieja.
 
 **Tech Stack:** TypeScript, Expo / React Native, Vitest.
 
-**Origen:** los bookmarks que se mergearon en el PR #65. La regla de escritura quedó mal para los enlaces sin espacio, y el filtro no permite aislar los hechos.
+**Origen:** los bookmarks que se mergearon en el PR #65.
+
+> **Corrección de diagnóstico.** La primera versión de este plan decía que un bookmark sin espacio llegaba proyectado como `role: "viewer"` y que la regla de escritura lo bloqueaba. **Era falso.** El pull proyecta `{ role: 'owner', shared: false }` cuando `workspaceId` es nulo (`sync-repository.ts`, bloque de bookmarks). La causa real era que `app/(app)/unclassified.tsx` montaba `LinkRow` sin pasar `onToggleDone`, así que el control no existía en la pantalla donde viven los enlaces personales. El cambio en `puedeEscribir` que ese diagnóstico motivó se revirtió; lo que quedó es el cableado y su guard.
 
 ## Global Constraints
 
@@ -19,7 +21,7 @@
 
 ## Review Focus
 
-1. **Un bookmark sin espacio en "sin clasificar"** debe mostrar el control y marcar. Lo fija el test de `puedeEscribir`.
+1. **Un bookmark sin espacio en "sin clasificar"** debe mostrar el control y marcar, porque la fila recibe `onToggleDone`. Lo fija el guard de fuente de `unclassified.tsx` y la verificación manual.
 2. **Marcar con swipe y que la fila desaparezca** del listado en modo Pendientes. Lo fija el test del filtro y la verificación manual.
 3. **La preferencia vieja `showDone: true`** debe abrir la app en `Todo`, no perder la elección. Lo fija el test de `readDoneFilter`.
 4. **Un bookmark compartido o de un viewer** no debe ofrecer el control. Lo fija el test que ya existe para `puedeEscribir`, ampliado.
