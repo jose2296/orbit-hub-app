@@ -115,12 +115,30 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
   });
 
   it("el embudo de la cabecera es el mismo control que el de la coleccion", () => {
-    // El contador de ocultos vive en la etiqueta del embudo, y el embudo es el
-    // compartido: si cada pantalla montara su `Button`, el numero tendria dos
-    // dibujos y una de las dos cabeceras se quedaria sin el.
+    // El embudo es el compartido, y es **icono solo**: si cada pantalla montara su
+    // `Button` con etiqueta, el de la coleccion volveria a comerse el menu de al
+    // lado, porque el lado derecho de `AppHeader` mide 96 puntos fijos.
+    const boton =
+      control.match(/export function BookmarkFilterButton\([\s\S]*?\n\}\n/)?.[0] ?? "";
+
     expect(pantalla).toContain("useHeaderAction");
     expect(pantalla).toContain("<BookmarkFilterButton");
     expect(pantalla).toContain('testID="bookmarks-filter-button"');
+    expect(boton, "el embudo no se encontro: cambio de forma").not.toBe("");
+    expect(boton).toContain("iconOnly");
+  });
+
+  it("el conteo visible es una franja condicionada sobre la lista", () => {
+    // Existe, se llama con su testID, **y solo se monta** con hechos ocultos y sin
+    // mostrarlos: sin la condicion, la franja le contaria lo que esconde a quien lo
+    // esta viendo, y ese numero no lo revisa nadie.
+    expect(pantalla).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    expect(pantalla).toMatch(
+      /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,
+    );
+    expect(pantalla).toContain('testID="bookmarks-hidden-strip"');
+    // Y la franja dice su numero con la clave plural, no con un texto suelto.
+    expect(control).toMatch(/pluralKey\("bookmarks\.hiddenDone", hiddenDone\)/);
   });
 
   it("la hoja es la compartida: la pantalla no escribe opciones", () => {

@@ -6,6 +6,7 @@ import type { Bookmark, Collection } from "@orbit-hub/contracts";
 
 import {
   BookmarkFilterButton,
+  BookmarkHiddenStrip,
   BookmarkViewSheet,
 } from "@/components/bookmarks/bookmark-view-sheet";
 import { LinkRow } from "@/components/bookmarks/link-row";
@@ -216,19 +217,27 @@ export default function CollectionScreen() {
     en la misma hoja: el embudo las nombra y las abre.
 
     ------------------------------------------------------------------
-    Y EL CONTADOR, EN EL BOTON
+    Y EL CONTADOR, FUERA DE LA CABECERA
     ------------------------------------------------------------------
 
-    Cuantos enlaces esconde la vista es parte de la respuesta a "que se ve", asi que
-    vive en la etiqueta del control que abre esa hoja y **en ningun otro sitio**: un
-    numero en la cabecera y otro junto a la lista son dos numeros que pueden decir
-    cosas distintas. Cuando no hay nada escondido, o cuando los hechos estan a la
-    vista, la etiqueta es la corta: no hay nada que contar.
+    Cuantos enlaces esconde la vista es parte de la respuesta a "que se ve", y
+    **no cabe en un boton de esta cabecera**: el lado derecho de `AppHeader` mide 96
+    puntos fijos, y una etiqueta con el numero lo desborda y deja el menu de la
+    coleccion inalcanzable. Un control que se come al que tiene al lado no es un
+    control.
 
-    `Button` usa la misma frase como texto y como nombre accesible, asi que el
-    contador tambien se oye; no hay una version muda para quien no mira el dibujo.
+    Asi que el conteo viaja en dos mitades, y una sola de ellas se ve:
 
-    Y el embudo y la hoja que abre son **el mismo par que el del inbox**, en
+    - El embudo de la cabecera es **icono solo**, con el numero en el nombre
+      accesible; `Button` usa esa misma frase para el lector de pantalla, asi que el
+      conteo se oye.
+    - El numero visible es la **franja sobre la lista** (`BookmarkHiddenStrip`), que
+      abre esta misma hoja y solo aparece con hechos ocultos y sin mostrarlos.
+
+    Sigue habiendo **un solo numero**: la franja y el nombre del embudo salen del
+    mismo `ocultos`. Lo que cambio es donde se puede dibujar.
+
+    Y el embudo, la franja y la hoja son **el mismo control que el del inbox**, en
     `components/bookmarks/bookmark-view-sheet`: dos copias de "que se ve y en que
     orden" son dos listas de opciones que pueden diferir sin que nada falle.
 
@@ -237,9 +246,11 @@ export default function CollectionScreen() {
     ------------------------------------------------------------------
 
     Porque el header se redibuja cuando cambian, y no en cada render de la
-    pantalla: una lista que solo llevara `coleccion` dejaria el contador con el
-    numero de la vez anterior —el enlace que se acaba de marcar como leido seguiria
-    contando—. La regla es simple: **todo lo que este bloque pinta va en la lista**.
+    pantalla: una lista que solo llevara `coleccion` dejaria el nombre accesible del
+    embudo con el numero de la vez anterior —el enlace que se acaba de marcar como
+    leido seguiria contando—. La regla es simple: **todo lo que este bloque pinta va
+    en la lista**, y el numero que ya no se ve sigue pintandose ahi, porque es lo que
+    el lector de pantalla anuncia.
 
     Y el reordenar **no** es un tercer icono: vive dentro de la hoja, donde hay
     sitio para nombrarlo.
@@ -434,6 +445,20 @@ export default function CollectionScreen() {
         />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
+          {/*
+            El conteo visible, **sobre la primera fila** y no en la cabecera: es el
+            sitio que queda cuando el boton de arriba se queda en icono. Se monta
+            solo con hechos ocultos y sin mostrarlos —cuando la lista esta vacia el
+            vacio de arriba ya lo dice y ofrece lo mismo— y abre la hoja de filtros,
+            que es donde se enciende "Mostrar hechos".
+          */}
+          {!showDone && ocultos > 0 ? (
+            <BookmarkHiddenStrip
+              testID="collection-hidden-strip"
+              hiddenDone={ocultos}
+              onPress={() => setFiltrosAbiertos(true)}
+            />
+          ) : null}
           {bookmarks.map((bookmark) => (
             <LinkRow
               key={bookmark.id}

@@ -7,6 +7,7 @@ import type { Bookmark } from "@orbit-hub/contracts";
 import { LinkRow } from "@/components/bookmarks/link-row";
 import {
   BookmarkFilterButton,
+  BookmarkHiddenStrip,
   BookmarkViewSheet,
 } from "@/components/bookmarks/bookmark-view-sheet";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
@@ -138,9 +139,16 @@ export default function BookmarksListScreen() {
   /*
     La cabecera lleva el embudo y su contador, como la coleccion.
 
+    **Solo con icono**, porque el lado derecho de la cabecera mide 96 puntos fijos:
+    un embudo con la etiqueta "Filtros · N ocultos" mide unos 169 y se recorta. El
+    conteo no se pierde: va en el nombre accesible del boton y, a la vista, en la
+    franja sobre la lista.
+
     Y las dependencias son las que el boton pinta —`showDone` decide si el numero
     se dice, `ocultos` es el numero, y `t` lo escribe—: una lista corta dejaria el
-    header con el conteo de la vez anterior, justo despues de marcar un enlace.
+    header con el conteo de la vez anterior, justo despues de marcar un enlace. El
+    numero ya no se ve en la cabecera, pero sigue pintandose ahi: es lo que anuncia
+    el lector de pantalla, y eso tambien se queda viejo.
   */
   useHeaderAction(
     () => (
@@ -209,6 +217,19 @@ export default function BookmarksListScreen() {
         />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
+          {/*
+            El conteo visible, sobre la primera fila: la cabecera lo dejo de pintar
+            cuando el embudo paso a icono solo. Solo con hechos ocultos y sin
+            mostrarlos —el vacio de "todo leido" ya lo dice y ofrece lo mismo— y
+            abre la misma hoja de filtros que el embudo.
+          */}
+          {!showDone && ocultos > 0 ? (
+            <BookmarkHiddenStrip
+              testID="bookmarks-hidden-strip"
+              hiddenDone={ocultos}
+              onPress={() => setFiltrosAbiertos(true)}
+            />
+          ) : null}
           {bookmarks.map((bookmark) => (
             <LinkRow
               key={bookmark.id}

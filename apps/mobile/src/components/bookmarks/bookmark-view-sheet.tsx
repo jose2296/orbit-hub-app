@@ -1,4 +1,5 @@
-import { View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Pressable, View } from "react-native";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetOptions } from "@/components/ui/sheet";
@@ -22,9 +23,25 @@ import { useTheme } from "@/theme";
  * una aprenda una cuarta —o cambie el orden en que se leen— la otra se queda, y
  * nada lo canta porque las dos abren y las dos filtran.
  *
- * Y la etiqueta del embudo vive aca por lo mismo que la hoja: el numero de
- * ocultos se pinta **en el boton** que abre esta hoja, y un boton y su hoja en
- * dos archivos distintos son dos formas de decir el mismo numero.
+ * Y el embudo, la franja del conteo y la hoja viven juntos porque son **el mismo
+ * control**: uno abre lo otro, el otro dice lo que el primero esconde, y el
+ * tercero es donde se enciende. Repartidos en dos pantallas, el numero y la hoja
+ * que lo explica se pueden desincronizar sin que nada falle.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE EL CONTEO NO VA EN LA ETIQUETA DE LA CABECERA
+ * ------------------------------------------------------------------
+ *
+ * Porque la cabecera no tiene donde ponerlo. `AppHeader` reserva **96 puntos
+ * fijos** para su lado derecho, y ahi conviven el boton de atras y el de menu; un
+ * embudo con la etiqueta "Filtros · N ocultos" mide unos 169, se recorta y deja
+ * el menu de la coleccion inalcanzable, a 430 y a 1280 de ancho. Un control que
+ * se come al que tiene al lado no es un control.
+ *
+ * Asi que el embudo va **solo con icono**, con el conteo en su nombre accesible
+ * —lo que anuncia el lector de pantalla—, y el numero **visible** vive en una
+ * franja sobre la lista, que abre la misma hoja. Es la misma informacion en un
+ * sitio que no le quita ancho a nada.
  *
  * ------------------------------------------------------------------
  * LO QUE NO ES IGUAL EN LAS DOS
@@ -55,11 +72,13 @@ export interface BookmarkFilterButtonProps {
 }
 
 /**
- * El embudo de la cabecera, con el contador en la etiqueta.
+ * El embudo de la cabecera: **icono solo**, con el conteo en el nombre.
  *
- * `iconOnly` **no**: la etiqueta es la que lleva el numero y `Button` la usa
- * tambien como nombre accesible, asi que el contador tambien se oye. Un icono
- * mudo dejaria el numero solo en la hoja, que es donde no se ve hasta abrirla.
+ * `iconOnly` y no la etiqueta a la vista: el lado derecho de la cabecera mide 96
+ * puntos y un boton con texto se come al que tiene al lado (ver el bloque de
+ * arriba). `Button` usa la misma frase como nombre accesible, asi que el conteo
+ * se sigue oyendo; lo que se gana no es informacion, es el ancho que el menu
+ * necesita.
  */
 export function BookmarkFilterButton({
   showDone,
@@ -76,9 +95,64 @@ export function BookmarkFilterButton({
       variant="ghost"
       size="sm"
       icon="funnel-outline"
+      iconOnly
       fullWidth={false}
       onPress={onPress}
     />
+  );
+}
+
+export interface BookmarkHiddenStripProps {
+  hiddenDone: number;
+  onPress: () => void;
+  testID: string;
+}
+
+/**
+ * La franja que dice cuantos enlaces esconde la vista, sobre la primera fila.
+ *
+ * Es el conteo **visible** que la cabecera ya no puede llevar, y hace lo que haria
+ * el embudo: abre la hoja de filtros, que es donde se enciende "Mostrar hechos".
+ *
+ * Dice las mismas palabras que la descripcion de la hoja —`bookmarks.hiddenDone`,
+ * "2 hechos ocultos"— y no un "2 ocultos" pelado: lo que se esconde es un hecho, y
+ * el numero sin el sustantivo obliga a abrir la hoja para saber de que habla.
+ *
+ * La condicion —hay ocultos y no se estan mostrando— la pone quien la monta: esta
+ * franja no sabe si la vista muestra hechos o no, y preguntarlo aqui seria una
+ * segunda copia de esa decision.
+ */
+export function BookmarkHiddenStrip({
+  hiddenDone,
+  onPress,
+  testID,
+}: BookmarkHiddenStripProps) {
+  const theme = useTheme();
+  const t = useTranslation();
+  const texto = t(pluralKey("bookmarks.hiddenDone", hiddenDone), { count: hiddenDone });
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={texto}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: theme.spacing.xs,
+        paddingVertical: theme.spacing.xs,
+        paddingHorizontal: theme.spacing.sm,
+        borderRadius: theme.radius.sm,
+        backgroundColor: theme.colors.surface,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Ionicons name="eye-off-outline" size={16} color={theme.colors.textMuted} />
+      <AppText variant="caption" tone="muted">
+        {texto}
+      </AppText>
+    </Pressable>
   );
 }
 

@@ -210,9 +210,10 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     // el header no se redibuja cuando el nombre de la coleccion cambia.
     //
     // La lista lleva **todo lo que el header pinta**, y no solo lo que lo abre: el
-    // embudo de al lado muestra el contador de lo que la vista esconde, asi que
-    // `ocultos` y `showDone` tambien estan. Un valor que se pinta y no esta en esta
-    // lista es un header que se queda con el numero de la vez anterior.
+    // embudo de al lado anuncia en su nombre accesible el contador de lo que la
+    // vista esconde, asi que `ocultos` y `showDone` tambien estan. Un valor que se
+    // pinta y no esta en esta lista es un header que se queda con el numero de la
+    // vez anterior —y que un lector de pantalla sigue anunciando—.
     const fuente = codigo();
 
     expect(fuente).toMatch(
@@ -221,29 +222,55 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     expect(fuente).toContain("setColeccionConMenu(coleccion)");
   });
 
-  it("el contador de ocultos vive en la cabecera, y se nombra con el", () => {
+  it("el embudo de la cabecera es icono solo, con el conteo en el nombre", () => {
     /*
-      El numero que dice cuantos enlaces esconde la vista tiene **una sola casa**:
-      la etiqueta del embudo. Estuvo un tiempo en el cuerpo, junto a la lista, y
-      eso eran dos sitios con el mismo numero y dos formas de desincronizarse.
+      El numero que dice cuantos enlaces esconde la vista **no cabe** en la cabecera:
+      su lado derecho mide 96 puntos fijos y una etiqueta con el numero lo desborda,
+      dejando el menu de la coleccion fuera de la pantalla. Medido: 430 y 1280 de
+      ancho, las dos veces recortado.
 
-      La etiqueta sale de una clave plural y viaja con el nombre accesible, porque
-      `Button` usa la misma frase para las dos cosas: no hay una version muda del
-      contador para quien no ve el dibujo.
-
-      Y desde la tarea 6 las dos frases viven en el **control compartido con el
-      inbox** (`bookmark-view-sheet.tsx`): el boton y la hoja que abre son un solo
-      par, y tenerlos en dos archivos era tener dos formas de decir el numero. La
-      pantalla queda con el cableado —de donde sale `ocultos`—, que es lo suyo.
+      Por eso el control de la cabecera es el embudo con `iconOnly` —el conteo sigue
+      en su nombre accesible— y el numero **visible** es la franja sobre la lista,
+      que el guard de abajo comprueba. Las dos frases viven en el control compartido
+      con el inbox (`bookmark-view-sheet.tsx`), no en la pantalla.
     */
     const control = sinComentarios(src(CONTROL_DE_LA_VISTA));
+    const boton =
+      control.match(/export function BookmarkFilterButton\([\s\S]*?\n\}\n/)?.[0] ?? "";
 
     expect(codigo()).toContain("<BookmarkFilterButton");
     expect(codigo()).toContain("<BookmarkViewSheet");
+    expect(boton, "el embudo no se encontro: cambio de forma").not.toBe("");
+    // `iconOnly` **dentro** del boton: en otro sitio del archivo no pinta nada.
+    expect(boton).toContain("iconOnly");
+    // Y el conteo no se pierde: viaja en el nombre accesible.
     expect(control).toMatch(/pluralKey\("bookmarks\.filtersHidden", ocultos\)/);
-    // Y la hoja conserva el suyo, con las palabras enteras: es la que explica que
-    // se esta escondiendo y donde se enciende.
+    // La hoja conserva el suyo, con las palabras enteras: es la que explica que se
+    // esta escondiendo y donde se enciende.
     expect(control).toMatch(/pluralKey\("bookmarks\.hiddenDone", hiddenDone\)/);
+  });
+
+  it("el conteo visible es una franja sobre la lista, y no un texto suelto", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD NO ALCANZA CON "CONTIENE LA CADENA"
+      ------------------------------------------------------------------
+
+      Porque lo que puede romperse no es que la franja exista, es **cuando** existe:
+      montada sin condicion le dice "2 hechos ocultos" a quien los esta viendo, y
+      ese numero es una mentira tranquila que nadie nota. Asi que se afirma la
+      condicion entera —hay ocultos y no se estan mostrando— como expresion, que es
+      lo que hace que montarla suelta falle.
+    */
+    const fuente = codigo();
+
+    expect(fuente).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    // Y que abre la misma hoja: una franja que cuenta y no lleva a ningun lado es
+    // un numero sin salida.
+    expect(fuente).toMatch(
+      /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,
+    );
+    expect(fuente).toContain('testID="collection-hidden-strip"');
   });
 
   it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
