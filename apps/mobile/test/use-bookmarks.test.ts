@@ -192,6 +192,41 @@ describe('sortBookmarks', () => {
   });
 });
 
+describe('estado y orden', () => {
+  const hecho: Bookmark = { ...BASE, id: 'hecho', completed: true, priority: 'high' };
+  const pendiente: Bookmark = { ...BASE, id: 'pendiente', completed: false, priority: 'low' };
+
+  it('filtra los hechos cuando se pide solo pendientes', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], { completed: false })).toEqual([pendiente]);
+  });
+
+  it('sin opinion sobre el estado devuelve los dos', () => {
+    expect(applyBookmarkFilters([hecho, pendiente], {}).map((b) => b.id)).toEqual([
+      'hecho',
+      'pendiente',
+    ]);
+  });
+
+  it('ordena por prioridad y desempata por lo ultimo guardado', () => {
+    const empate: Bookmark = { ...BASE, id: 'empate', priority: 'high' as const };
+    const orden = sortBookmarks([pendiente, hecho, empate], 'priority').map((b) => b.id);
+    expect(orden.slice(0, 2).sort()).toEqual(['empate', 'hecho']);
+    expect(orden[2]).toBe('pendiente');
+  });
+
+  it('el criterio manual respeta position', () => {
+    const a: Bookmark = { ...BASE, id: 'a', position: 5 };
+    const b: Bookmark = { ...BASE, id: 'b', position: 1 };
+    expect(sortBookmarks([a, b], 'manual').map((x) => x.id)).toEqual(['b', 'a']);
+  });
+
+  it('un payload viejo sin los campos nuevos se lee pendiente y sin prioridad', () => {
+    const leido = withBookmarkDefaults({ ...BASE, completed: undefined, priority: undefined });
+    expect(leido.completed).toBe(false);
+    expect(leido.priority).toBe('none');
+  });
+});
+
 describe('selectUnclassifiedBookmarks', () => {
   it('cuenta solo vivos sin coleccion del espacio', () => {
     const todos: Bookmark[] = [

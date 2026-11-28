@@ -2,6 +2,7 @@ import type { Bookmark } from "@orbit-hub/contracts";
 import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
 import type { CachedEntity } from "@/lib/offline";
 
@@ -99,6 +100,11 @@ export interface BookmarkFilters {
    * `folderId` en notas: `null` es la raiz y `undefined` es no filtrar.
    */
   collectionId?: string | null | "unclassified";
+  /**
+   * `false` pide solo los pendientes y `true` solo los hechos. `undefined` es
+   * no tener opinion sobre el estado, que es distinto de "solo pendientes".
+   */
+  completed?: boolean;
 }
 
 /**
@@ -131,15 +137,49 @@ export function applyBookmarkFilters(
         return false;
       }
     }
+    if (filters.completed !== undefined && bookmark.completed !== filters.completed) {
+      return false;
+    }
     return true;
   });
 }
 
-/** Bookmarks de una lista: lo ultimo guardado arriba, que es "leer despues". */
-export function sortBookmarks(bookmarks: Bookmark[]): Bookmark[] {
-  return [...bookmarks].sort(
-    (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
-  );
+const PRIORITY_RANK: Record<Bookmark["priority"], number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+};
+
+/**
+ * Bookmarks de una lista, en el orden que pida la pantalla.
+ *
+ * `recent` es el orden de siempre y no se toca: lo ultimo guardado arriba, que
+ * es "leer despues". `manual` respeta `position` y `priority` sube la escala.
+ * Los dos desempatan por lo ultimo guardado para que una lista no baile entre
+ * renders cuando dos filas comparten criterio.
+ */
+export function sortBookmarks(
+  bookmarks: Bookmark[],
+  mode: BookmarkSortMode = "recent",
+): Bookmark[] {
+  const copy = [...bookmarks];
+  switch (mode) {
+    case "manual":
+      return copy.sort(
+        (a, b) => a.position - b.position || b.updatedAt.localeCompare(a.updatedAt),
+      );
+    case "priority":
+      return copy.sort(
+        (a, b) =>
+          PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] ||
+          b.updatedAt.localeCompare(a.updatedAt),
+      );
+    default:
+      return copy.sort(
+        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
+      );
+  }
 }
 
 export function useBookmarks(filters: BookmarkFilters = {}) {
