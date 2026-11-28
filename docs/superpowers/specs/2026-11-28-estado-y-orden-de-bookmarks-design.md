@@ -88,9 +88,24 @@ falla. El default del contrato (`false`, `'none'`) cubre un payload que los omit
 
 ### Colección
 
-Por defecto **solo pendientes**, con un botón "Mostrar hechos" en la cabecera y un contador que
-dice cuántos quedan ocultos. `applyBookmarkFilters` gana `completed?: boolean`; `undefined` es
-"sin opinión" y es lo que sigue viendo el inbox.
+Por defecto **solo pendientes**, con un control de filtros y un contador que dice cuántos quedan
+ocultos. `applyBookmarkFilters` gana `completed?: boolean`; `undefined` es "sin opinión" y es lo
+que sigue viendo el inbox en la consulta.
+
+**Y el control no puede ser un botón con texto en la cabecera.** `AppHeader` reserva un lado derecho
+de **96 puntos fijos** (`components/ui/app-header.tsx:326`) porque ahí conviven el botón de atrás y
+el de menú; medido en la primera implementación, un embudo con la etiqueta "Filtros · N ocultos"
+mide unos 169 puntos, se recorta y deja el menú de la colección inalcanzable a 430 **y** a 1280 de
+ancho. Un control que se come al que tiene al lado no es un control. Por eso:
+
+- En la cabecera va el embudo **solo con icono**, y el conteo vive en su nombre accesible, que es lo
+  que un lector de pantalla anuncia.
+- El conteo visible vive en una **franja sobre la lista** —"N ocultos", pulsable, abre la misma hoja
+  de filtros— y solo aparece cuando hay ocultos y no se está mostrando todo. Es la misma
+  información, en un sitio que no le quita ancho a nada.
+
+Es una enmienda medida, no estética: la versión anterior de esta frase pedía el contador en la
+cabecera y la cabecera no tiene dónde ponerlo.
 
 El toggle y el criterio de orden son **preferencia del dispositivo**, guardada en el
 `local-store` junto al resto de preferencias locales, no sincronizada. Dos aparatos con gustos
