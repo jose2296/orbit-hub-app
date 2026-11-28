@@ -70,11 +70,23 @@ export type Link = z.infer<typeof linkSchema>;
 /**
  * La clave de un par, sin importar de que lado esta cada punta.
  *
- * Ordena los dos `"<type>:<id>"` con `localeCompare` y no con `<`. El resultado
- * es el mismo --los dos comparan por unidades de UTF-16--, pero `localeCompare`
- * es lo que se lee como "ordenar" y no deja la duda de si el de la proxima
- * plataforma va a coincidir con el del servidor. El dia que alguien cambie a un
- * orden que dependa del idioma, el error va a estar en un solo lugar.
+ * Ordena los dos `"<type>:<id>"` por **unidades de codigo UTF-16**, con `<=`, y
+ * no con `localeCompare`. La diferencia no es teorica: `localeCompare` compara
+ * pesos de collation, y para el par mas natural del modelo --una lista y su
+ * item-- da el orden contrario. En este motor:
+ *
+ *     "list:…".localeCompare("list_item:…")  →  1   (list va despues)
+ *     "list:…" <= "list_item:…"              →  true (list va antes)
+ *
+ * Porque `:` y `_` son signos, y la collation no los ordena por su valor: los
+ * ordena por peso, y ahi `_` va antes que `:`. Con `localeCompare`, la misma
+ * lista y el mismo item producen dos claves distintas segun la version de ICU
+ * del telefono y del servidor, que es exactamente lo unico que una clave
+ * canonica no puede permitirse.
+ *
+ * `<=` compara valores, y esos son los mismos en todo motor de JavaScript que
+ * corra el mismo string. Eso es lo que hace que la clave sea la misma en el
+ * telefono, en el servidor y en la proxima plataforma.
  *
  * El separador es `|`, que no puede salir de un UUID, y por eso la clave se
  * puede volver a partir sin ambiguedad.
@@ -87,5 +99,5 @@ export function pairKeyOf(
 ): string {
   const from = `${fromType}:${fromId}`;
   const to = `${toType}:${toId}`;
-  return from.localeCompare(to) <= 0 ? `${from}|${to}` : `${to}|${from}`;
+  return from <= to ? `${from}|${to}` : `${to}|${from}`;
 }

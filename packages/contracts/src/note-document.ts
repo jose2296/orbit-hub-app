@@ -19,6 +19,7 @@
 
 import { z } from 'zod';
 
+import { uuidSchema } from './common';
 import { WORKSPACE_COLORS } from './workspace';
 
 /** The most HTML a note may hold. Roughly a hundred thousand words. */
@@ -687,14 +688,24 @@ export function notePreviewBelowTitle(html: string, title: string): string {
  * dos: la tabla guarda relaciones, no apariciones, y el documento es el que dice
  * cuantas veces se menciono. Se queda con la primera aparicion para que el orden
  * sea el del texto y no el de un conjunto.
+ *
+ * Cada par se filtra ademas con `uuidSchema`, y no con la forma que usa el
+ * validador. `UUID_SHAPE` acepta cualquier variant, y `uuidSchema` --el que usa
+ * `linkSchema`-- no: un chip con `11111111-1111-1111-1111-111111111111` es un
+ * documento valido y un vinculo imposible. Se descarta el par y no se toca
+ * `checkMention`, porque apretar el validador dejaria sin poder guardar una nota
+ * que ya existe y que hoy se abre bien, y perder una mencion es menos grave que
+ * perder la nota. El filtro esta aca porque es aca donde se cruza la frontera
+ * hacia la tabla.
  */
 export function mentionsOf(document: string): { type: MentionType; id: string }[] {
   if (validateNoteDocument(document).length > 0) return [];
 
+  // El body desenvuelto, el mismo string que acaba de validar
+  // `validateNoteDocument`. El tokenizador de abajo no puede encontrar un
+  // problema que ese pase no haya encontrado ya sobre el mismo texto.
   const body = unwrapDocumentHtml(document);
-  const problems: DocumentProblem[] = [];
-  const tokens = tokenize(body, problems);
-  if (problems.length > 0) return [];
+  const tokens = tokenize(body, []);
 
   const seen = new Set<string>();
   const found: { type: MentionType; id: string }[] = [];
@@ -704,6 +715,7 @@ export function mentionsOf(document: string): { type: MentionType; id: string }[
     const type = token.attributes['type'] as MentionType | undefined;
     const id = token.attributes['id'];
     if (!type || !id) continue;
+    if (!uuidSchema.safeParse(id).success) continue;
     const key = `${type}:${id}`;
     if (seen.has(key)) continue;
     seen.add(key);

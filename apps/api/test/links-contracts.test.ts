@@ -61,6 +61,17 @@ describe('el contrato de un vínculo', () => {
     expect(pairKeyOf('note', A, 'list_item', B)).toBe(pairKeyOf('list_item', B, 'note', A));
     expect(pairKeyOf('note', A, 'list_item', B)).toBe(`list_item:${B}|note:${A}`);
   });
+
+  /**
+   * El par que el modelo tiene de verdad: una lista y su item. Es el que separa
+   * el orden por unidades de UTF-16 del de `localeCompare`, y por eso esta fijo
+   * aca: si alguien vuelve a un comparador de collation, este test lo dice.
+   */
+  it('una lista y su item ordenan por unidades de codigo', () => {
+    expect(pairKeyOf('list', A, 'list_item', B)).toBe(`list:${A}|list_item:${B}`);
+    expect(pairKeyOf('list_item', B, 'list', A)).toBe(`list:${A}|list_item:${B}`);
+    expect(pairKeyOf('list', A, 'list_item', B)).toBe(pairKeyOf('list_item', B, 'list', A));
+  });
 });
 
 describe('mentionsOf', () => {
@@ -75,8 +86,14 @@ describe('mentionsOf', () => {
     ]);
   });
 
+  /**
+   * Un documento que ni siquiera se puede partir. Es lo que prueba "no lanza":
+   * el resto de los casos invalidos ya tienen su propio test y rompen una sola
+   * cosa cada uno.
+   */
   it('un documento invalido devuelve vacio y no lanza', () => {
-    expect(mentionsOf('<p><mention type="nope">x</mention></p>')).toEqual([]);
+    expect(() => mentionsOf('<p>sin cerrar')).not.toThrow();
+    expect(mentionsOf('<p>sin cerrar')).toEqual([]);
   });
 
   it('un id que no es UUID tampoco se extrae', () => {
@@ -85,5 +102,24 @@ describe('mentionsOf', () => {
 
   it('un tipo que no es una mencion tampoco se extrae', () => {
     expect(mentionsOf(mention('dashboard', A))).toEqual([]);
+  });
+
+  /**
+   * `UUID_SHAPE` es una forma, no la RFC: acepta un variant que no es `8`, `9`,
+   * `a` o `b`, y `uuidSchema` lo rechaza. Si el extractor lo dejara pasar, el
+   * vinculo seria un id que el contrato del vinculo no acepta.
+   */
+  it('un id con forma de UUID pero fuera de RFC no se extrae', () => {
+    expect(mentionsOf(mention('note', '11111111-1111-1111-1111-111111111111'))).toEqual([]);
+  });
+
+  it('un chip dentro del head no se extrae, porque el validador lo descarta', () => {
+    const document = `<html><head>${mention('note', A)}</head><body></body></html>`;
+    expect(mentionsOf(document)).toEqual([]);
+  });
+
+  it('un chip en el body de un documento envuelto si se extrae', () => {
+    const document = `<html><body>${mention('note', A)}</body></html>`;
+    expect(mentionsOf(document)).toEqual([{ type: 'note', id: A }]);
   });
 });
