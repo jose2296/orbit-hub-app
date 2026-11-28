@@ -14,7 +14,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 
-import type { BoardStates, IconRef, TagColors } from '@orbit-hub/contracts';
+import type { BoardStates, IconRef, Priority, TagColors } from '@orbit-hub/contracts';
 
 import { users } from './auth-schema';
 import type {
@@ -549,6 +549,16 @@ export const bookmarks = pgTable(
     extractionError: varchar('extraction_error', { length: 200 }),
     tags: jsonb('tags').$type<string[]>().notNull().default([]),
     position: integer('position').notNull().default(0),
+    /** "Ya lo lei". Arranca en `false`: guardar un enlace no es haberlo leido. */
+    completed: boolean('completed').notNull().default(false),
+    /**
+     * La misma escala que `list_items.priority`, y el mismo ancho de 8: no se
+     * inventa aqui, se copia de alla.
+     */
+    priority: varchar('priority', { length: 8 })
+      .$type<Priority>()
+      .notNull()
+      .default('none'),
     version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),

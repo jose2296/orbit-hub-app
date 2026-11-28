@@ -132,4 +132,44 @@ describe('los contratos de bookmarks', () => {
     expect(dataUri.error?.issues[0]?.code).toBe('custom');
     expect(dataUri.error?.issues[0]?.message).toMatch(/url/i);
   });
+
+  it('un bookmark sin completed ni priority arranca pendiente y sin prioridad', () => {
+    const parsed = bookmarkSchema.parse({
+      id: crypto.randomUUID(),
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      workspaceId: crypto.randomUUID(),
+      folderId: null,
+      collectionId: null,
+      url: 'https://example.com/articulo',
+      position: 0,
+      role: 'editor',
+      shared: false,
+    });
+
+    expect(parsed.completed).toBe(false);
+    expect(parsed.priority).toBe('none');
+  });
+
+  it('rechaza una prioridad que no esta en la escala', () => {
+    expect(() =>
+      bookmarkSchema.parse({
+        id: crypto.randomUUID(),
+        version: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        deletedAt: null,
+        workspaceId: crypto.randomUUID(),
+        folderId: null,
+        collectionId: null,
+        url: 'https://example.com/articulo',
+        position: 0,
+        role: 'editor',
+        shared: false,
+        priority: 'urgent',
+      }),
+    ).toThrow();
+  });
 });

@@ -44,6 +44,8 @@ const BASE: Bookmark = {
   extractionError: null,
   tags: ['cocina'],
   position: 2,
+  completed: false,
+  priority: 'none',
   role: 'owner',
   shared: false,
   deletedAt: null,

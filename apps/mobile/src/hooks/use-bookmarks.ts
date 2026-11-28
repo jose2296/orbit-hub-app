@@ -52,6 +52,15 @@ export function withBookmarkDefaults(value: unknown): Bookmark {
     // dice lista es un bookmark que no se puede filtrar por etiqueta.
     tags: Array.isArray(record.tags) ? (record.tags as string[]) : [],
     position: typeof record.position === "number" ? Math.max(0, record.position) : 0,
+    // Un bookmark guardado antes de que existiera la columna no trae estos dos, y
+    // ese ausente significa lo mismo que el default de la base: sin leer y sin
+    // prioridad. Se leen asi en vez de `undefined` para que la fila no tenga que
+    // preguntar si el campo existe.
+    completed: record.completed === true,
+    priority:
+      record.priority === "low" || record.priority === "medium" || record.priority === "high"
+        ? record.priority
+        : "none",
     role: role === "owner" || role === "editor" || role === "viewer" ? role : "editor",
     shared: record.shared === true,
     deletedAt: typeof record.deletedAt === "string" ? record.deletedAt : null,

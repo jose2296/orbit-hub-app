@@ -93,6 +93,8 @@ const BASE: Bookmark = {
   extractionError: null,
   tags: [],
   position: 0,
+  completed: false,
+  priority: "none",
   role: "editor",
   shared: false,
   deletedAt: null,

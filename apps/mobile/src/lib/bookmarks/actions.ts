@@ -66,6 +66,12 @@ export function newBookmark(input: NewBookmarkRecordInput): LocalBookmark {
     // que tampoco tiene sitio, y no a la cabeza de la carpeta.
     position: 0,
     /*
+      Sin leer y sin prioridad, que es el default de la columna y lo que significa
+      guardar un enlace: se guarda para leerlo despues, no porque ya se leyo.
+    */
+    completed: false,
+    priority: "none",
+    /*
       Tuyo y editable, por la misma razon que una nota recien escrita: solo se
       llega aqui desde un espacio donde se puede escribir, y el servidor tiene
       la ultima palabra en el proximo pull.
