@@ -545,6 +545,61 @@ describe('el estado y la prioridad viajan por sync', () => {
   });
 });
 
+describe('un enlace personal se marca hecho, y se queda marcado', () => {
+  it('marcar hecho un bookmark personal persiste y vuelve por el pull', async () => {
+    /*
+     * El caso que la app no ofrecia y el servidor si aceptaba.
+     *
+     * Un bookmark sin espacio se proyecta como `viewer` porque `accessOf` no
+     * tiene membresia que leer, y la pantalla leia ese rol como "solo lectura":
+     * el control no se dibujaba en "sin clasificar". La escritura, en cambio,
+     * pasa por `assertOwnsUnassigned`, que compara el `ownerId` y no el rol.
+     *
+     * Asi que esto fija las dos mitades juntas: que el update se aplica —no un
+     * `rejected` silencioso— y que el pull siguiente devuelve el valor. Un
+     * `applied` con la version sumada y el campo sin escribir se ve igual que
+     * esto desde el movil, y solo el pull los distingue.
+     */
+    const user = await createVerifiedUser(api);
+    const id = randomUUID();
+    const creado = await push(user, [
+      operation({
+        entity: 'bookmark',
+        kind: 'create',
+        entityId: id,
+        // `workspaceId: null` es "sin asignar": la fila nace con `ownerId` y sin
+        // espacio, que es el estado de un enlace compartido sin destino.
+        payload: {
+          workspaceId: null,
+          url: 'https://example.com/personal',
+          title: 'Personal',
+          tags: [],
+          position: 0,
+        },
+      }),
+    ]);
+    expect(creado.body.data.results[0].status).toBe('applied');
+
+    const marca = await push(user, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: id,
+        baseVersion: creado.body.data.results[0].version as number,
+        payload: { completed: true },
+      }),
+    ]);
+    expect(marca.body.data.results[0].status).toBe('applied');
+
+    const record = row(await pull(user), 'bookmark', id);
+
+    // Sigue siendo el mismo enlace personal: si el update lo hubiera movido o
+    // copiado, este `null` lo diria y el resto del test pasaria igual.
+    expect(record?.workspaceId).toBeNull();
+    expect(record?.completed).toBe(true);
+  });
+});
+
 describe('la coleccion manda, y no de otro espacio', () => {
   it('un bookmark con la coleccion de otro espacio se rechaza, y no se crea', async () => {
     // Esta rama es `findColeccionDeEsteEspacio` y es distinta de la del destino
