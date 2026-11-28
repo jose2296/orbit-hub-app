@@ -18,7 +18,7 @@ import { Screen } from "@/components/ui/screen";
 import { Sheet, SheetOptions } from "@/components/ui/sheet";
 import { AppText } from "@/components/ui/text";
 import { useBookmarkView } from "@/hooks/use-bookmark-view";
-import { bookmarksEmptyKind, sortBookmarks, useBookmarks } from "@/hooks/use-bookmarks";
+import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useCollections } from "@/hooks/use-collections";
 import { useScreenSpace } from "@/hooks/use-screen-space";
 import { useScreenTitle } from "@/hooks/use-screen-title";
@@ -146,77 +146,6 @@ export default function CollectionScreen() {
   useScreenSpace(espacio);
 
   /*
-    El menu de la coleccion, en la cabecera. El `null` cuando no hay coleccion es
-    lo que hacen las dos pantallas del modelo: tres puntitos que abren el menu de
-    nada son un boton sin destino.
-
-    ------------------------------------------------------------------
-    Y POR QUE LA ETIQUETA ES `collections.menu`
-    ------------------------------------------------------------------
-
-    Porque es la frase que nombra **este** control para **esta** entidad, al
-    estilo de `lists.menu` y `folders.menu`. Las otras dos salidas se descartaron y
-    conviene tenerlas contadas, porque cualquier tarea que monte otro tres puntitos
-    de cabecera las va a encontrar:
-
-    - Pedir la de otra entidad seria **mentir en voz alta**: "Menu de la lista" en la
-      cabecera de una coleccion.
-    - Reusar la frase que compone el boton de la fila —"Acciones de {name}"— es la
-      que mas encaja, y no se puede: `icon-page.test.ts` afirma que esa frase vive
-      **solo** dentro de `menu-button.tsx`, que es el componente que la compone y el
-      que se la pide como `label`. Un boton de cabecera y un boton de fila son dos
-      controles distintos, y por eso tienen dos frases.
-
-    ------------------------------------------------------------------
-    Y POR QUE HAY UN SEGUNDO BOTON AL LADO
-    ------------------------------------------------------------------
-
-    Porque la vista tiene dos preguntas —que se ve y en que orden— y las dos viven
-    en la misma hoja: el embudo las nombra y las abre, y el contador de lo que esta
-    oculto va en el cuerpo, junto a la lista, porque el contador tiene que seguir al
-    listado y la cabecera solo se redibuja cuando se lo piden sus dependencias.
-
-    El boton va **solo con el dibujo** y conserva la etiqueta para el lector de
-    pantalla: dos botones con texto en una cabecera de movil se comen el nombre de
-    la coleccion, que es lo que dice donde estas. Y el reordenar **no** es un tercer
-    icono: vive dentro de la hoja, donde hay sitio para nombrarlo.
-  */
-  useHeaderAction(
-    () =>
-      coleccion ? (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: theme.spacing.xs,
-          }}
-        >
-          <Button
-            testID="collection-filter-button"
-            label={t("bookmarks.filters")}
-            variant="ghost"
-            size="sm"
-            icon="funnel-outline"
-            iconOnly
-            fullWidth={false}
-            onPress={() => setFiltrosAbiertos(true)}
-          />
-          <Button
-            testID="collection-menu-button"
-            label={t("collections.menu")}
-            variant="ghost"
-            size="sm"
-            icon="ellipsis-horizontal"
-            iconOnly
-            fullWidth={false}
-            onPress={() => setColeccionConMenu(coleccion)}
-          />
-        </View>
-      ) : null,
-    [coleccion, t],
-  );
-
-  /*
     Los enlaces, por el id de la ruta y no por el de la coleccion: la cache todavia
     no ha dicho que la coleccion exista, y filtrar por ella seria filtrar por
     `undefined`, que es la lista entera —el `NINGUNA_COLECCION` de arriba—.
@@ -248,11 +177,105 @@ export default function CollectionScreen() {
   const {
     visible: bookmarks,
     hiddenDone: ocultos,
+    manual: ordenManual,
     showDone,
     setShowDone,
     sort,
     setSort,
   } = useBookmarkView(todos);
+
+  /*
+    El menu de la coleccion, en la cabecera. El `null` cuando no hay coleccion es
+    lo que hacen las dos pantallas del modelo: tres puntitos que abren el menu de
+    nada son un boton sin destino.
+
+    ------------------------------------------------------------------
+    Y POR QUE LA ETIQUETA ES `collections.menu`
+    ------------------------------------------------------------------
+
+    Porque es la frase que nombra **este** control para **esta** entidad, al
+    estilo de `lists.menu` y `folders.menu`. Las otras dos salidas se descartaron y
+    conviene tenerlas contadas, porque cualquier tarea que monte otro tres puntitos
+    de cabecera las va a encontrar:
+
+    - Pedir la de otra entidad seria **mentir en voz alta**: "Menu de la lista" en la
+      cabecera de una coleccion.
+    - Reusar la frase que compone el boton de la fila —"Acciones de {name}"— es la
+      que mas encaja, y no se puede: `icon-page.test.ts` afirma que esa frase vive
+      **solo** dentro de `menu-button.tsx`, que es el componente que la compone y el
+      que se la pide como `label`. Un boton de cabecera y un boton de fila son dos
+      controles distintos, y por eso tienen dos frases.
+
+    ------------------------------------------------------------------
+    Y POR QUE HAY UN SEGUNDO BOTON AL LADO
+    ------------------------------------------------------------------
+
+    Porque la vista tiene dos preguntas —que se ve y en que orden— y las dos viven
+    en la misma hoja: el embudo las nombra y las abre.
+
+    ------------------------------------------------------------------
+    Y EL CONTADOR, EN EL BOTON
+    ------------------------------------------------------------------
+
+    Cuantos enlaces esconde la vista es parte de la respuesta a "que se ve", asi que
+    vive en la etiqueta del control que abre esa hoja y **en ningun otro sitio**: un
+    numero en la cabecera y otro junto a la lista son dos numeros que pueden decir
+    cosas distintas. Cuando no hay nada escondido, o cuando los hechos estan a la
+    vista, la etiqueta es la corta: no hay nada que contar.
+
+    `Button` usa la misma frase como texto y como nombre accesible, asi que el
+    contador tambien se oye; no hay una version muda para quien no mira el dibujo.
+
+    ------------------------------------------------------------------
+    Y POR QUE LAS DEPENDENCIAS TIENEN CUATRO COSAS
+    ------------------------------------------------------------------
+
+    Porque el header se redibuja cuando cambian, y no en cada render de la
+    pantalla: una lista que solo llevara `coleccion` dejaria el contador con el
+    numero de la vez anterior —el enlace que se acaba de marcar como leido seguiria
+    contando—. La regla es simple: **todo lo que este bloque pinta va en la lista**.
+
+    Y el reordenar **no** es un tercer icono: vive dentro de la hoja, donde hay
+    sitio para nombrarlo.
+  */
+  const etiquetaDelFiltro =
+    !showDone && ocultos > 0
+      ? t(pluralKey("bookmarks.filtersHidden", ocultos), { count: ocultos })
+      : t("bookmarks.filters");
+
+  useHeaderAction(
+    () =>
+      coleccion ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: theme.spacing.xs,
+          }}
+        >
+          <Button
+            testID="collection-filter-button"
+            label={etiquetaDelFiltro}
+            variant="ghost"
+            size="sm"
+            icon="funnel-outline"
+            fullWidth={false}
+            onPress={() => setFiltrosAbiertos(true)}
+          />
+          <Button
+            testID="collection-menu-button"
+            label={t("collections.menu")}
+            variant="ghost"
+            size="sm"
+            icon="ellipsis-horizontal"
+            iconOnly
+            fullWidth={false}
+            onPress={() => setColeccionConMenu(coleccion)}
+          />
+        </View>
+      ) : null,
+    [coleccion, t, ocultos, showDone],
+  );
 
   /*
     ------------------------------------------------------------------
@@ -272,16 +295,6 @@ export default function CollectionScreen() {
     Y no arma una lista de "items": lo que cada fila sabe de si misma lo decide
     `LinkRow`, que es **la misma fila** que pintan la lista y el inbox.
   */
-
-  /*
-    Todo lo que la coleccion tiene, hechos incluidos, en `position` ascendente.
-
-    Es el orden manual **de la coleccion** y no el de la mitad visible: el mismo
-    motivo que `list/[listId].tsx` escribe para las tareas. Una fila movida por
-    encima de otra que ya esta hecha renumera las dos, y si la hecha no estuviera
-    en la hoja el numero que se escribe no corresponderia al sitio donde se solto.
-  */
-  const ordenManual = useMemo(() => sortBookmarks(todos, "manual"), [todos]);
 
   /*
     Mover una fila de la hoja, **como desplazamiento y no como destino**: la hoja
@@ -399,25 +412,30 @@ export default function CollectionScreen() {
           El segundo vacio, y el que no se puede reusar: aca hay enlaces, lo que
           pasa es que estan hechos y la vista los esconde. Decir "no hay nada" en
           este estado borra el trabajo de haberlos leido.
+
+          Y **no solo lo dice: lo ofrece**. Quien llega aca quiere ver lo que
+          termino, y el boton que lo hace es el mismo verbo de la hoja de filtros;
+          mandarlo a abrir la hoja para encender lo mismo que el texto acaba de
+          nombrar es un paso de mas en el unico momento en que se sabe que quiere.
         */
         <EmptyState
           icon="checkmark-done-outline"
           title={t("bookmarks.allDone.title")}
           description={t("bookmarks.allDone.body")}
+          action={
+            <Button
+              testID="collection-show-done-button"
+              label={t("bookmarks.showDone")}
+              variant="secondary"
+              size="sm"
+              icon="eye-outline"
+              fullWidth={false}
+              onPress={() => setShowDone(true)}
+            />
+          }
         />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
-          {/*
-            El contador de lo que se esta escondiendo, **junto a la lista y no en la
-            cabecera**: tiene que seguir al listado, y la cabecera solo se redibuja
-            cuando se lo piden sus dependencias. Sin el, una coleccion de cinco
-            enlaces que muestra dos parece una coleccion de dos.
-          */}
-          {!showDone && ocultos > 0 ? (
-            <AppText variant="caption" tone="muted">
-              {t(pluralKey("bookmarks.hiddenDone", ocultos), { count: ocultos })}
-            </AppText>
-          ) : null}
           {bookmarks.map((bookmark) => (
             <LinkRow
               key={bookmark.id}

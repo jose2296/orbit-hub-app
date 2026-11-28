@@ -4,9 +4,20 @@ import type { Bookmark } from "@orbit-hub/contracts";
 
 import { safeLinkTarget } from "@/lib/bookmarks/safe-link";
 import { deleteBookmarkAction, updateBookmarkAction } from "@/lib/bookmarks/actions";
+import { tituloDeBookmark } from "@/lib/bookmarks/title";
 import type { MenuContext } from "@/lib/menus/registry";
 
 import type { MenuHandlers } from "@/components/menus/entity-menu-sheet";
+
+/**
+ * El nombre de un enlace lo escribe `lib/bookmarks/title.ts`, y se **reexporta**
+ * desde aca para que quien lo busca donde siempre lo encuentre.
+ *
+ * La casa se mudo porque este modulo importa `actions` y `react-native`, y el
+ * nombre lo necesita `lib/content-order.ts`, que es puro y tiene que importarse en
+ * un test sin mockear el motor offline.
+ */
+export { hostDe, tituloDeBookmark } from "@/lib/bookmarks/title";
 
 /**
  * Lo que un enlace necesita para entrar al menu del registro, y **en un solo
@@ -24,21 +35,15 @@ import type { MenuHandlers } from "@/components/menus/entity-menu-sheet";
  * donde vive el registro al que sirven.
  *
  * ------------------------------------------------------------------
- * POR QUE EL NOMBRE SE NORMALIZA ACA Y NO EN CADA PANTALLA
+ * Y EL NOMBRE, QUE AHORA VIVE EN `lib/bookmarks/title.ts`
  * ------------------------------------------------------------------
  *
- * Porque hay **tres** lugares que necesitan el nombre de un enlace y no lo
- * tienen todos: la fila de la lista, la fila del inbox y la cabecera de la hoja
- * que se abre desde cualquiera de las dos. `bookmark.title` puede ser `""` —el
- * servidor todavia no extrajo la pagina— y las tres pantallas ya tenian copiada
- * la regla de que caiga al host y luego a la URL, escrita igual en dos archivos.
- *
- * Con la hoja encima el nombre se lee por lo menos tres veces por fila, asi que
- * tres copias de la regla son tres reglas que pueden diferir sin que nada falle:
- * el menu de la lista diria una cosa y el del inbox otra, para el mismo enlace.
- * El registro no puede normalizarlo porque no conoce el contrato de ninguna
- * entidad —es lo que dice el comentario de `MenuEntity.title`—, asi que el
- * call site lo hace una vez y las dos pantallas lo toman de aca.
+ * Porque el nombre no es una regla del menu: lo piden la fila de la lista, la del
+ * inbox, la cabecera de la hoja y la fila de orden de un enlace. Este modulo
+ * importa `react-native` y `actions` —o sea, el motor offline—, y `content-order.ts`
+ * tiene que poder importar la regla sin arrastrarlo. Se reexporta desde aca para
+ * que los llamadores sigan tomandola del mismo sitio, y sigue habiendo una sola
+ * copia, que es lo que el guard del nombre afirma.
  */
 export function menuCtxDeBookmark(bookmark: Bookmark | null): MenuContext | null {
   if (!bookmark) return null;
@@ -95,27 +100,4 @@ export function handlersDeBookmark(
     // es una fila que no se ofrece, no un boton que falla.
     ...(clasificar ? { clasificar } : {}),
   };
-}
-
-/**
- * El nombre de un enlace, y la regla de cuando no hay.
- *
- * El host primero porque dice mas que una fila muda y menos que la URL entera;
- * la URL cruda al final porque es lo unico que queda y sigue siendo mejor que
- * un vacio. Es la misma regla que las dos filas ya usaban para pintarse, y por
- * eso ahora la comparten con el menu en vez de repetirla.
- */
-export function tituloDeBookmark(bookmark: Bookmark): string {
-  if (bookmark.title.length > 0) return bookmark.title;
-
-  return hostDe(bookmark.url) || bookmark.url;
-}
-
-/** El host de una URL, o vacio si no hay nada que ensenar. */
-export function hostDe(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
 }

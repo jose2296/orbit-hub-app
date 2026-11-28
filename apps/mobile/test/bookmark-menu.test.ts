@@ -653,11 +653,31 @@ describe("la regla del nombre de un enlace tiene una casa", () => {
     }
   });
 
-  it("el archivo que tiene la regla no se cuenta como copia", () => {
-    // `tituloDeBookmark` escribe la regla con esas palabras y no es una copia de
-    // si mismo: esta ahi justamente porque es `lib/menus/bookmark.ts` y no un
-    // `.tsx`, asi que el recorrido de arriba ni lo mira.
+  it("el archivo que tiene la regla no se cuenta como copia, y la regla vive en el modulo puro", () => {
+    /*
+      `tituloDeBookmark` escribe la regla con esas palabras y no es una copia de
+      si mismo: esta en un archivo que el recorrido de arriba ni mira, porque no
+      es una pantalla.
+
+      ------------------------------------------------------------------
+      POR QUE LA CASA SE MUDO
+      ------------------------------------------------------------------
+
+      La regla estaba escrita en `lib/menus/bookmark.ts`, y ese modulo importa
+      `@/lib/bookmarks/actions` y `react-native`: arrastra el motor offline hasta
+      cualquiera que solo quiera el nombre de un enlace. `lib/content-order.ts` la
+      necesita para armar la fila de un enlace que se reordena, y el orden es una
+      funcion pura que un test tiene que poder importar sin mockear medio runtime.
+      Asi que la regla vive en `lib/bookmarks/title.ts` y el menu la **reexporta**:
+      los llamadores no cambian y el guard sigue afirmando que hay una sola copia,
+      ahora en el archivo puro. Es el mismo criterio que saco `cambiosDeBookmark` a
+      `lib/bookmarks/changes.ts`.
+    */
     expect(calculanElNombre()).not.toContain("lib/menus/bookmark.ts");
-    expect(src(LIB)).toContain(".title.length > 0");
+    expect(src(LIB)).toMatch(
+      /export \{ hostDe, tituloDeBookmark \} from "@\/lib\/bookmarks\/title"/,
+    );
+    // Y la regla entera, con su ternario y su caida a la URL, en el archivo puro.
+    expect(src("src/lib/bookmarks/title.ts")).toContain(".title.length > 0");
   });
 });

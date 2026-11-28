@@ -1,6 +1,6 @@
 import type { Bookmark, Collection, Folder, IconRef, List, ListOrderMode, Note } from "@orbit-hub/contracts";
+import { tituloDeBookmark } from "@/lib/bookmarks/title";
 import { normaliseToCompare } from "@/lib/lists/done-match";
-import { tituloDeBookmark } from "@/lib/menus/bookmark";
 
 /**
  * One thing in a folder, whatever kind of thing it is.

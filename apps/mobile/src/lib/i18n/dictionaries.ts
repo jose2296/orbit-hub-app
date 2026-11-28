@@ -858,6 +858,8 @@ const es = {
   "bookmarks.allDone.body":
     "Los enlaces que ya leíste siguen ahí: muestra los hechos para volver a verlos.",
   "bookmarks.filters": "Filtros",
+  "bookmarks.filtersHidden.one": "Filtros · 1 oculto",
+  "bookmarks.filtersHidden.other": "Filtros · {count} ocultos",
   "bookmarks.showDone": "Mostrar hechos",
   "bookmarks.hiddenDone.one": "1 hecho oculto",
   "bookmarks.hiddenDone.other": "{count} hechos ocultos",
@@ -2206,6 +2208,8 @@ const en: Record<TranslationKey, string> = {
   "bookmarks.allDone.body":
     "The links you already read are still here: show done items to see them again.",
   "bookmarks.filters": "Filters",
+  "bookmarks.filtersHidden.one": "Filters · 1 hidden",
+  "bookmarks.filtersHidden.other": "Filters · {count} hidden",
   "bookmarks.showDone": "Show done",
   "bookmarks.hiddenDone.one": "1 done link hidden",
   "bookmarks.hiddenDone.other": "{count} done links hidden",

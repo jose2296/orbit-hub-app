@@ -199,12 +199,61 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     // que son el modelo: un boton de tres puntitos que abre el menu de nada es un
     // boton sin destino. Y las dependencias del slot se declaran, porque sin ellas
     // el header no se redibuja cuando el nombre de la coleccion cambia.
+    //
+    // La lista lleva **todo lo que el header pinta**, y no solo lo que lo abre: el
+    // embudo de al lado muestra el contador de lo que la vista esconde, asi que
+    // `ocultos` y `showDone` tambien estan. Un valor que se pinta y no esta en esta
+    // lista es un header que se queda con el numero de la vez anterior.
     const fuente = codigo();
 
     expect(fuente).toMatch(
-      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t\],/,
+      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t, ocultos, showDone\],/,
     );
     expect(fuente).toContain("setColeccionConMenu(coleccion)");
+  });
+
+  it("el contador de ocultos vive en la cabecera, y se nombra con el", () => {
+    /*
+      El numero que dice cuantos enlaces esconde la vista tiene **una sola casa**:
+      la etiqueta del embudo. Estuvo un tiempo en el cuerpo, junto a la lista, y
+      eso eran dos sitios con el mismo numero y dos formas de desincronizarse.
+
+      La etiqueta sale de una clave plural y viaja con el nombre accesible, porque
+      `Button` usa la misma frase para las dos cosas: no hay una version muda del
+      contador para quien no ve el dibujo.
+    */
+    const fuente = codigo();
+
+    expect(fuente).toMatch(/pluralKey\("bookmarks\.filtersHidden", ocultos\)/);
+    // Y la hoja conserva el suyo, con las palabras enteras: es la que explica que
+    // se esta escondiendo y donde se enciende.
+    expect(fuente).toMatch(/pluralKey\("bookmarks\.hiddenDone", ocultos\)/);
+  });
+
+  it("la vista sale de useBookmarkView y no de una copia del cableado", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD EXISTE
+      ------------------------------------------------------------------
+
+      `useBookmarkView` es el cableado compartido con el inbox: filtro de hechos,
+      tres criterios y preferencia del aparato. Una pantalla que compusiera
+      `applyBookmarkFilters` y `sortBookmarks` por su cuenta seria una segunda
+      copia de esas tres decisiones, y la copia que se olvida de una se ve igual
+      que la que funciona: la lista sale, solo que con otro orden.
+
+      Se afirma **la llamada** y la ausencia de las dos funciones, porque fallar
+      en cualquiera de las dos mitades deja la pantalla con su propio criterio.
+    */
+    const fuente = codigo();
+
+    expect(fuente).toMatch(/useBookmarkView\(todos\)/);
+    expect(fuente).not.toContain("applyBookmarkFilters");
+    expect(fuente).not.toContain("sortBookmarks");
+    expect(fuente).not.toContain("readShowDonePreference");
+    expect(fuente).not.toContain("saveShowDonePreference");
+    expect(fuente).not.toContain("readSortPreference");
+    expect(fuente).not.toContain("saveSortPreference");
   });
 
   it("el nombre de la cabecera es el de la coleccion, y no una regla escrita aca", () => {

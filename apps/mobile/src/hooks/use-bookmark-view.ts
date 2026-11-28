@@ -36,8 +36,19 @@ export function useBookmarkView(bookmarks: Bookmark[]) {
       ),
     [bookmarks, showDone, sort],
   );
-  // Cuantos hechos se estan escondiendo, para el aviso de "N hechos ocultos".
+  // Cuantos hechos se estan escondiendo: el numero del boton de la cabecera y el
+  // de la hoja de filtros. Sale de la lista entera y no de `visible`, que ya los
+  // dejo afuera.
   const hiddenDone = useMemo(() => bookmarks.filter((b) => b.completed).length, [bookmarks]);
+
+  /*
+    Todo, hechos incluidos, en `position` ascendente: es lo que la hoja de orden
+    ensena. Vive aca y no en la pantalla para que el orden siga siendo una regla
+    del hook —la que decide la vista y la que decide la hoja de orden— y no una
+    copia mas en cada consumidor: un `.sort` en una pantalla es el segundo
+    criterio que esta abstraccion existe para evitar.
+  */
+  const manual = useMemo(() => sortBookmarks(bookmarks, "manual"), [bookmarks]);
 
   const setShowDone = (value: boolean) => {
     saveShowDonePreference(value);
@@ -48,5 +59,5 @@ export function useBookmarkView(bookmarks: Bookmark[]) {
     setSortState(value);
   };
 
-  return { visible, hiddenDone, showDone, setShowDone, sort, setSort };
+  return { visible, hiddenDone, manual, showDone, setShowDone, sort, setSort };
 }
