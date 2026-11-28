@@ -40,9 +40,9 @@ de ser un accidente del hook y pasa a ser un parámetro.
 
 **El orden común ya conoce las filas de enlace, a medias.** `ContentRow` incluye `kind: "bookmark"`
 (`lib/content-order.ts:12-35`) y `lib/content-order-save.ts` persiste un orden manual para una fila
-que diga `bookmark`, pero `toRow` **no tiene** `toRow.bookmark`: la mitad de la plomería existe y la
-otra hay que escribirla (tarea 5). `content-order.ts` además define `position: 0` como "sin colocar,
-va al final" (`PLACED_AFTER`), y ese es el invariante que el orden manual de los bookmarks tiene que
+que diga `bookmark`, pero `toRow` no tenía `toRow.bookmark` al escribir esto: lo agregó la tarea 5
+(`content-order.ts:96-104`). `content-order.ts` además define `position: 0` como "sin colocar, va al
+final" (`PLACED_AFTER`), y ese es el invariante que el orden manual de los bookmarks tiene que
 respetar, no invertir.
 
 **No hay hoja de edición de un bookmark.** Lo único que se puede cambiar hoy es el título, por
