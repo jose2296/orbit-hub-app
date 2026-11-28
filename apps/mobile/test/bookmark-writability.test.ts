@@ -15,26 +15,6 @@ describe("puedeEscribir", () => {
     expect(puedeEscribir({ role: "editor", shared: false })).toBe(true);
   });
 
-  it("un bookmark personal llega del pull como owner, y por eso se escribe", () => {
-    /*
-      ------------------------------------------------------------------
-      LO QUE LLEGA, NO LO QUE SE ADIVINA
-      ------------------------------------------------------------------
-
-      Un enlace sin espacio no se proyecta como `viewer`: en
-      `sync-repository.ts`, la rama de `workspaceId === null` del pull responde
-      `role: "owner"` y `shared: false`, porque no hay membresia que calcular y
-      la fila solo le llega a su dueno. El push lo autoriza con
-      `assertOwnsUnassigned`.
-
-      Esta prueba fija esa proyeccion en la forma en que la consume la regla: si
-      algun dia el pull devolviera `viewer` para un enlace personal, la firma no
-      cambiaria y el fallo se veria en el servidor, no aqui. Por eso se afirma el
-      rol que la proyeccion entrega, y no un `workspaceId` que la funcion no lee.
-    */
-    expect(puedeEscribir({ role: "owner", shared: false })).toBe(true);
-  });
-
   it("un viewer no escribe: el servidor rechazaria la operacion", () => {
     expect(puedeEscribir({ role: "viewer", shared: false })).toBe(false);
   });

@@ -7,7 +7,7 @@ import type { Bookmark } from "@orbit-hub/contracts";
 // `bookmark-reader.test.ts`. Los falsos pintan `div`/`span`/`button`, que es
 // lo justo para afirmar que las 50 filas salen y en que grupo, sin fingir que
 // esto es un movil.
-const { estado } = vi.hoisted(() => ({
+const { estado, datos } = vi.hoisted(() => ({
   estado: {
     bookmarks: [] as Bookmark[],
     isLoading: true,
@@ -16,6 +16,8 @@ const { estado } = vi.hoisted(() => ({
       { id: "w2", name: "Calle" },
     ],
   },
+  // El almacen de preferencias: la pantalla lee de aqui con `useBookmarkView`.
+  datos: new Map<string, string>(),
 }));
 
 // La pantalla navega al lector desde la fila, y `expo-router` no existe en Node.
@@ -90,6 +92,19 @@ vi.mock("@/lib/offline", () => ({
   subscribeToLocalStore: vi.fn(() => () => undefined),
 }));
 
+// La preferencia de la vista, en memoria: el almacen real importa
+// `expo-sqlite/localStorage/install`, que no carga en Node. La pantalla la lee
+// para decidir que se ve, asi que el mapa es parte de lo que el test controla.
+vi.mock("@/lib/storage/key-value", () => ({
+  keyValueStore: {
+    get: (key: string) => datos.get(key) ?? null,
+    set: (key: string, value: string) => void datos.set(key, value),
+    remove: (key: string) => void datos.delete(key),
+    getJson: () => null,
+    setJson: () => undefined,
+  },
+}));
+
 // El filtro real y no una lista fija: la pantalla pide
 // `collectionId: "unclassified"` y lo que vuelve es lo que la suscripcion
 // relee tras cada escritura. Sin el, un test no podria huerfanar filas.
@@ -100,6 +115,10 @@ vi.mock("@/hooks/use-bookmarks", async (importOriginal) => {
     "../src/hooks/use-bookmarks"
   );
   return {
+    // Todo lo demas es real, incluidos `sortBookmarks` y `toCompletedFilter`,
+    // que `useBookmarkView` importa de aqui: el mock sustituye solo los dos
+    // hooks que hablan con la cache.
+    ...real,
     useBookmarks: (filtros: any) => ({
       bookmarks: real.applyBookmarkFilters(estado.bookmarks, filtros),
       isLoading: estado.isLoading,
@@ -111,6 +130,13 @@ vi.mock("@/hooks/use-bookmarks", async (importOriginal) => {
 
 // El titulo de la cabecera lo pone el navegador, que aqui no existe: se prueba en su sitio.
 vi.mock("@/hooks/use-screen-title", () => ({ useScreenTitle: () => undefined }));
+
+// La accion de la cabecera publica el embudo en el slot del navegador. Aqui no
+// hay navegador; lo que importa es que la pantalla la llame, y eso lo fija
+// `bookmarks-inbox.test.ts` en fuente.
+vi.mock("@/components/ui/header-action", () => ({
+  useHeaderAction: () => undefined,
+}));
 
 vi.mock("@/hooks/use-spaces-tree", () => ({
   useSpacesTree: () => ({ spaces: () => estado.espacios }),
@@ -138,6 +164,7 @@ vi.mock("@/components/bookmarks/assign-sheet", () => ({
 // iconos, que pide reanimated— a un modulo que este render no necesita.
 vi.mock("@/components/ui/sheet", () => ({
   Sheet: () => null,
+  SheetOptions: () => null,
   useLastValue: (valor: unknown) => valor,
 }));
 
@@ -224,6 +251,7 @@ function pintar(): string {
 beforeEach(() => {
   estado.bookmarks = [];
   estado.isLoading = true;
+  datos.clear();
 });
 
 describe("agruparHuerfanos, con filas fabricadas", () => {
@@ -264,12 +292,12 @@ describe("el inbox pinta lo que le dan", () => {
     // y este numero no llega a 50. El `testID` es lo que hace que el conteo sea
     // por fila y no el total de filas pintadas.
     //
-    // Se cuentan ids **distintos** desde que la fila ofrece marcar: el control de
-    // estado usa `${testID}-done`, que comparte el prefijo con la fila, asi que
-    // contar coincidencias daba dos por enlace. Lo que el guard afirma es una
-    // fila por enlace, no un nodo por enlace.
-    const menus = new Set(html.match(/inbox-menu-huerfano-\d+/g) ?? []);
-    expect(menus.size).toBe(50);
+    // Se ancla el **atributo completo**, no el prefijo: la casilla de estado usa
+    // `inbox-menu-<id>-done`, y un `\d+(?!-done)` retrocede en los ids de dos
+    // cifras (`huerfano-10-done` produce `huerfano-1`). El `"` de cierre del
+    // atributo solo lo tiene la fila.
+    const menus = html.match(/data-testid="inbox-menu-huerfano-\d+"/g) ?? [];
+    expect(menus).toHaveLength(50);
   });
 
   it("los grupos llevan el nombre del espacio y el contador su clave", () => {
@@ -281,6 +309,32 @@ describe("el inbox pinta lo que le dan", () => {
     expect(html).toContain("Calle");
     expect(html).toContain("bookmarks.unclassifiedCount.other");
     expect(html).toContain("place.unclassified");
+  });
+
+  it("un enlace hecho sale de la bandeja, y con el filtro en todo vuelve", () => {
+    /*
+      La pantalla aplica la misma vista que la lista y la coleccion: con la
+      preferencia por defecto (pendientes), marcar un enlace lo saca del inbox en
+      el siguiente render. Antes esta pantalla pintaba la lista entera y la fila
+      marcada se quedaba, que es justo lo que el pedido no queria.
+
+      `all` se escribe en el almacen simulado antes de montar: la preferencia se
+      lee al montar el hook, asi que el segundo render es el de "Todo".
+    */
+    estado.bookmarks = [
+      { ...BASE, id: "pendiente", title: "Pendiente" },
+      { ...BASE, id: "hecho", title: "Hecho", completed: true },
+    ];
+    estado.isLoading = false;
+
+    const pendientes = pintar();
+    expect(pendientes).toContain("inbox-menu-pendiente");
+    expect(pendientes).not.toContain("inbox-menu-hecho");
+
+    datos.set("bookmarks.doneFilter", "all");
+    const todos = pintar();
+    expect(todos).toContain("inbox-menu-pendiente");
+    expect(todos).toContain("inbox-menu-hecho");
   });
 
   it("sin filas sale el vacio con su copy", () => {
@@ -313,10 +367,10 @@ describe("el inbox pinta lo que le dan", () => {
     }));
     const html = pintar();
 
-    // Ids distintos, por el mismo motivo que el primer conteo: la casilla de
-    // estado comparte el prefijo del `testID` de la fila.
-    const menus = new Set(html.match(/inbox-menu-huerfano-\d+/g) ?? []);
-    expect(menus.size).toBe(50);
+    // El atributo completo, por el mismo motivo que el primer conteo: la casilla
+    // de estado comparte el prefijo `inbox-menu-<id>` y anade `-done`.
+    const menus = html.match(/data-testid="inbox-menu-huerfano-\d+"/g) ?? [];
+    expect(menus).toHaveLength(50);
     expect(html).toContain("Casa");
     expect(html).toContain("Calle");
   });

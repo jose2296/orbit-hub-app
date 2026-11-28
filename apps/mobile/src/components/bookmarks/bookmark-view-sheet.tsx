@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetOptions } from "@/components/ui/sheet";
 import { AppText } from "@/components/ui/text";
 import type { BookmarkDoneFilter, BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import type { Translate } from "@/lib/i18n";
 import { pluralKey, useTranslation } from "@/lib/i18n";
 import { useTheme } from "@/theme";
@@ -60,7 +61,7 @@ export function bookmarkFilterLabel(
   doneFilter: BookmarkDoneFilter,
   ocultos: number,
 ): string {
-  return doneFilter === "pending" && ocultos > 0
+  return hayHechosOcultos(doneFilter, ocultos)
     ? t(pluralKey("bookmarks.filtersHidden", ocultos), { count: ocultos })
     : t("bookmarks.filters");
 }
@@ -223,7 +224,7 @@ export function BookmarkViewSheet({
               esconder.
             */
             description:
-              doneFilter === "pending" && hiddenDone > 0
+              hayHechosOcultos(doneFilter, hiddenDone)
                 ? t(pluralKey("bookmarks.hiddenDone", hiddenDone), { count: hiddenDone })
                 : undefined,
             onPress: () => setDoneFilter("pending"),

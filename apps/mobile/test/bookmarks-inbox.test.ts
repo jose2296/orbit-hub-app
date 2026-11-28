@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { dictionaries } from "@/lib/i18n/dictionaries";
 
+import { sinComentarios } from "./menus-test-helpers";
+
 const RAIZ = join(process.cwd(), "src");
 
 function fuente(ruta: string): string {
@@ -90,6 +92,27 @@ describe("el inbox es una vista agrupada por espacio", () => {
     expect(pantalla).toMatch(
       /import \{ puedeEscribir \} from "@\/lib\/bookmarks\/writability"/,
     );
+  });
+
+  it("la bandeja aplica la misma vista que la lista y la coleccion", () => {
+    /*
+      Marcar no sacaba la fila del inbox porque esta pantalla no aplicaba la
+      preferencia de la vista: pintaba la lista entera. Ahora usa el mismo hook,
+      el mismo embudo, la misma franja y la misma hoja, y por eso la fila hecha
+      desaparece en pendientes y vuelve con "Todo".
+
+      Se lee **sin comentarios**: este archivo explica el cambio, y un guard que
+      se satisface con su propia prosa no comprueba nada.
+    */
+    const codigo = sinComentarios(pantalla);
+
+    expect(codigo).toMatch(/useBookmarkView\(todos\)/);
+    expect(codigo).toContain("<BookmarkFilterButton");
+    expect(codigo).toContain("<BookmarkHiddenStrip");
+    expect(codigo).toContain("<BookmarkViewSheet");
+    expect(codigo).toMatch(/hayHechosOcultos\(doneFilter, ocultos\)/);
+    // Y no compone el filtro por su cuenta: esa es la copia que se desincroniza.
+    expect(codigo).not.toContain("applyBookmarkFilters");
   });
 
   it("el vacio tiene copy propio", () => {

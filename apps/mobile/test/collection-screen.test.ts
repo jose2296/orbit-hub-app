@@ -269,11 +269,10 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     const fuente = codigo();
 
     // El filtro de tres estados: la franja solo tiene sentido en pendientes, que
-    // es el unico modo que esconde los hechos. Antes era `!showDone`; con el trio
-    // el equivalente es `doneFilter === "pending"`, y "hechos" o "todo" la dejan
-    // fuera aunque haya hechos, porque ahi no se esconden.
+    // es el unico modo que esconde los hechos, y la condicion sale de
+    // `hayHechosOcultos`, la misma que usan el embudo y la hoja.
     expect(fuente).toMatch(
-      /doneFilter === "pending" && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/,
+      /hayHechosOcultos\(doneFilter, ocultos\) \? \(\s*<BookmarkHiddenStrip/,
     );
     // Y que abre la misma hoja: una franja que cuenta y no lleva a ningun lado es
     // un numero sin salida.

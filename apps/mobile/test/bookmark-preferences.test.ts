@@ -19,6 +19,7 @@ vi.mock('../src/lib/storage/key-value', () => ({
 }));
 
 import {
+  hayHechosOcultos,
   readDoneFilter,
   readSortPreference,
   saveDoneFilter,
@@ -48,9 +49,22 @@ describe('preferencias de bookmarks', () => {
     expect(readDoneFilter()).toBe('all');
   });
 
-  it('un showDone viejo apagado sigue siendo pendientes', () => {
+  it('la migracion deja la clave nueva escrita, y desde ahi manda ella', () => {
+    // Sin escribirla, cada arranque volveria a depender del booleano viejo y la
+    // migracion no terminaria nunca. Y una vez migrada, cambiar la vieja no
+    // puede cambiar la vista.
+    datos.set('bookmarks.showDone', 'true');
+    expect(readDoneFilter()).toBe('all');
+    expect(datos.get('bookmarks.doneFilter')).toBe('all');
+
+    datos.set('bookmarks.showDone', 'false');
+    expect(readDoneFilter()).toBe('all');
+  });
+
+  it('un showDone viejo apagado sigue siendo pendientes, y tambien se migra', () => {
     datos.set('bookmarks.showDone', 'false');
     expect(readDoneFilter()).toBe('pending');
+    expect(datos.get('bookmarks.doneFilter')).toBe('pending');
   });
 
   it('la clave nueva gana sobre la vieja', () => {
@@ -81,5 +95,15 @@ describe('preferencias de bookmarks', () => {
   it('un orden guardado que no esta en la escala se lee como reciente', () => {
     datos.set('bookmarks.sort', 'urgent');
     expect(readSortPreference()).toBe('recent');
+  });
+
+  it('solo hay hechos ocultos en pendientes, y solo si hay alguno', () => {
+    // La regla la comparten el embudo, la franja y la descripcion de la hoja:
+    // en hechos o en todo no se esconde nada, y con cero hechos tampoco hay
+    // numero que decir.
+    expect(hayHechosOcultos('pending', 3)).toBe(true);
+    expect(hayHechosOcultos('pending', 0)).toBe(false);
+    expect(hayHechosOcultos('done', 3)).toBe(false);
+    expect(hayHechosOcultos('all', 3)).toBe(false);
   });
 });

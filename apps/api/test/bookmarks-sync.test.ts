@@ -548,16 +548,17 @@ describe('el estado y la prioridad viajan por sync', () => {
 describe('un enlace personal se marca hecho, y se queda marcado', () => {
   it('marcar hecho un bookmark personal persiste y vuelve por el pull', async () => {
     /*
-     * El caso que la app no ofrecia y el servidor si aceptaba.
+     * El caso que el servidor aceptaba y la pantalla no ofrecia.
      *
-     * Un bookmark sin espacio se proyecta como `viewer` porque `accessOf` no
-     * tiene membresia que leer, y la pantalla leia ese rol como "solo lectura":
-     * el control no se dibujaba en "sin clasificar". La escritura, en cambio,
-     * pasa por `assertOwnsUnassigned`, que compara el `ownerId` y no el rol.
+     * En el pull, `sync-repository.ts` proyecta un bookmark con
+     * `workspaceId === null` como `{ role: 'owner', shared: false }`: no hay
+     * membresia que calcular y la fila solo llega a su dueno, asi que
+     * `puedeEscribir` ya lo daba por escribible. El control faltaba por otra
+     * razon: `unclassified.tsx` montaba la fila sin `onToggleDone`.
      *
-     * Asi que esto fija las dos mitades juntas: que el update se aplica —no un
-     * `rejected` silencioso— y que el pull siguiente devuelve el valor. Un
-     * `applied` con la version sumada y el campo sin escribir se ve igual que
+     * Lo que este test fija es la mitad del servidor: que el update se aplica
+     * —no un `rejected` silencioso— y que el pull siguiente devuelve el valor.
+     * Un `applied` con la version sumada y el campo sin escribir se ve igual que
      * esto desde el movil, y solo el pull los distingue.
      */
     const user = await createVerifiedUser(api);

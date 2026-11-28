@@ -9,7 +9,7 @@ import {
   saveSortPreference,
 } from "@/lib/bookmarks/preferences";
 
-import { applyBookmarkFilters, sortBookmarks } from "./use-bookmarks";
+import { applyBookmarkFilters, sortBookmarks, toCompletedFilter } from "./use-bookmarks";
 
 /**
  * La vista de una lista de bookmarks: que se ve y en que orden.
@@ -29,18 +29,16 @@ export function useBookmarkView(bookmarks: Bookmark[]) {
   const [sort, setSortState] = useState<BookmarkSortMode>(readSortPreference);
 
   /*
-    Los tres modos en el unico parametro que `applyBookmarkFilters` entiende:
-    `false` pide pendientes, `true` pide hechos y `undefined` no tiene opinion.
-    La traduccion vive aqui y no en cada pantalla porque es la misma para las dos,
-    y `undefined` no puede confundirse con `false`: confundirlos es justo lo que
-    hacia que "todo" se viera como "pendientes".
+    Los tres modos con la traduccion pura de `use-bookmarks`: `false` pide
+    pendientes, `true` pide hechos y `undefined` no tiene opinion. La cuenta vive
+    alli y no aqui para poder probarla sin montar el hook, y porque `undefined` no
+    puede confundirse con `false`: confundirlos es justo lo que hacia que "todo"
+    se viera como "pendientes".
   */
   const visible = useMemo(
     () =>
       sortBookmarks(
-        applyBookmarkFilters(bookmarks, {
-          completed: doneFilter === "pending" ? false : doneFilter === "done" ? true : undefined,
-        }),
+        applyBookmarkFilters(bookmarks, { completed: toCompletedFilter(doneFilter) }),
         sort,
       ),
     [bookmarks, doneFilter, sort],

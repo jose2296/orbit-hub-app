@@ -141,11 +141,11 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
 
   it("el conteo visible es una franja condicionada sobre la lista", () => {
     // Existe, se llama con su testID, **y solo se monta** en pendientes con hechos
-    // ocultos: el filtro de tres estados reemplazo el booleano, y "hechos" o
-    // "todo" no esconden nada que contar. Sin la condicion, la franja le contaria
-    // lo que esconde a quien lo esta viendo, y ese numero no lo revisa nadie.
+    // ocultos. La condicion sale ahora de `hayHechosOcultos`, la misma regla que
+    // el embudo y la hoja: escrita una vez no puede decir tres cosas distintas, y
+    // su test esta en `bookmark-preferences.test.ts`.
     expect(pantalla).toMatch(
-      /doneFilter === "pending" && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/,
+      /hayHechosOcultos\(doneFilter, ocultos\) \? \(\s*<BookmarkHiddenStrip/,
     );
     expect(pantalla).toMatch(
       /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,

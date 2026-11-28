@@ -70,18 +70,26 @@ describe('la fila de enlace muestra estado y prioridad', () => {
       el unico camino para marcar era la casilla, y en un movil eso es punteria:
       el gesto es el que se usa con una mano y sin mirar.
 
-      La accion es la **misma** que la casilla —`onToggleDone`, no una copia que
-      escriba por su cuenta— y su verbo se invierte con el estado, igual que la
-      etiqueta accesible.
+      Se afirma **el bloque de `leftAction`**, no la etiqueta entera: el panel
+      derecho tambien lleva un `onPress`, y un guard sobre todo el `<SwipeRow>`
+      se satisfaria con el menu de opciones aunque el gesto de marcar hubiera
+      desaparecido. Y `releaseLabel` se afirma aparte, porque sin el el panel se
+      queda sin la palabra que dice que soltar completa la accion.
     */
     const swipe = codigo.match(/<SwipeRow\b([\s\S]*?)>/)?.[1] ?? '';
 
     expect(swipe, 'el `SwipeRow` cambio de forma').not.toBe('');
-    expect(swipe).toContain('leftAction={');
-    expect(swipe).toMatch(/onToggleDone/);
-    expect(swipe).toMatch(
+    expect(swipe).toContain('releaseLabel={t("swipe.release")}');
+
+    const izquierda = codigo.match(/leftAction=\{([\s\S]*?)\n\s*actions=\{/)?.[1] ?? '';
+
+    expect(izquierda, 'el `leftAction` cambio de forma o desaparecio').not.toBe('');
+    expect(izquierda).toMatch(/key: "toggle"/);
+    expect(izquierda).toMatch(
       /bookmark\.completed\s*\?\s*t\("swipe\.undone"\)\s*:\s*t\("swipe\.done"\)/,
     );
-    expect(swipe).toMatch(/onPress:\s*onToggleDone/);
+    expect(izquierda).toMatch(/onPress:\s*onToggleDone/);
+    // La accion de la izquierda no abre el menu: ese es el panel derecho.
+    expect(izquierda).not.toContain('onMenu');
   });
 });

@@ -7,15 +7,24 @@ import { View } from "react-native";
 import type { Bookmark } from "@orbit-hub/contracts";
 
 import { LinkRow } from "@/components/bookmarks/link-row";
+import {
+  BookmarkFilterButton,
+  BookmarkHiddenStrip,
+  BookmarkViewSheet,
+} from "@/components/bookmarks/bookmark-view-sheet";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useHeaderAction } from "@/components/ui/header-action";
 import { SectionHeader } from "@/components/ui/list-row";
 import { Screen } from "@/components/ui/screen";
 import { AppText } from "@/components/ui/text";
-import { useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
+import { useBookmarkView } from "@/hooks/use-bookmark-view";
+import { bookmarksEmptyKind, useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useSpacesTree } from "@/hooks/use-spaces-tree";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import { puedeEscribir } from "@/lib/bookmarks/writability";
 import { pluralKey, useTranslation } from "@/lib/i18n";
 import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
@@ -54,12 +63,19 @@ export function agruparHuerfanos(bookmarks: Bookmark[]): GrupoHuerfanos[] {
  *
  * `WHERE collection_id IS NULL` cruzando espacios, agrupado por workspace. El
  * contador de arriba sale de `useUnclassifiedCount`, que es la misma fuente
- * del badge del drawer: si difieren, uno de los dos dejo de ser esa fuente.
+ * del badge del drawer: si difieren, uno de los dos dejo de ser esa fuente. Y
+ * los dos cuentan **pendientes**: un enlace ya leido sigue existiendo, pero no
+ * es trabajo que espere triage.
  *
  * Tocar una fila lleva al lector; clasificar esta en el menu de la fila; la papelera pide
  * confirmacion. Al clasificar o borrar la fila desaparece sola: la suscripcion
  * del hook relee la cache, igual que absorbe los huerfanos que deja borrar
  * una coleccion.
+ *
+ * Que se ve es **la misma vista de enlaces** que la lista y la coleccion
+ * (`useBookmarkView`): el filtro de pendientes/hechos/todo, el orden elegido y
+ * la preferencia del aparato. Esta pantalla no tenia filtro, y por eso marcar un
+ * enlace no lo sacaba de aqui; ahora la fila desaparece como en las otras dos.
  */
 export default function UnclassifiedScreen() {
   const router = useRouter();
@@ -71,10 +87,30 @@ export default function UnclassifiedScreen() {
   // Como el resto de pantallas: el titulo en la cabecera. Era la unica con la barra vacia.
   useScreenTitle(t("place.unclassified"));
 
-  const { bookmarks, isLoading } = useBookmarks({ collectionId: "unclassified" });
+  const { bookmarks: todos, isLoading } = useBookmarks({ collectionId: "unclassified" });
   // Sin `workspaceId`: el total cruzando espacios, que es lo que el badge del
-  // drawer cuenta con la misma llamada y sin argumento.
+  // drawer cuenta con la misma llamada y sin argumento. Cuenta pendientes: lo
+  // hecho no espera clasificacion.
   const total = useUnclassifiedCount();
+
+  /*
+    La misma vista que la lista y la coleccion. `visible` es lo que se pinta y
+    `ocultos` cuenta los hechos de toda la bandeja, no solo de lo visible: es el
+    numero que el embudo anuncia y el que la franja muestra cuando la vista los
+    esconde. El menu de la fila sigue leyendo `todos` para no perder la entidad
+    en el render en que su fila desaparece.
+  */
+  const {
+    visible,
+    hiddenDone: ocultos,
+    doneFilter,
+    setDoneFilter,
+    sort,
+    setSort,
+  } = useBookmarkView(todos);
+
+  /** La hoja de filtros y orden, cerrada hasta que el embudo la abre. */
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
 
   // El enlace cuyo menu esta abierto. Mismo reloj que la lista y que las
   // colecciones: lo que se guarda es la entidad y lo que se pasa es `null` al
@@ -88,12 +124,30 @@ export default function UnclassifiedScreen() {
     return mapa;
   }, [arbol]);
 
-  const grupos = useMemo(() => agruparHuerfanos(bookmarks), [bookmarks]);
+  const grupos = useMemo(() => agruparHuerfanos(visible), [visible]);
 
   // El enlace que el menu pinta, **del estado vivo**: el que se guardo al abrir es
   // una foto, y la pagina de prioridad escribe sin cerrar el menu. El por que esta
   // en `entidadViva`, que es el unico sitio donde se explica.
-  const enlaceEnElMenu = entidadViva(bookmarks, menuAbierto);
+  const enlaceEnElMenu = entidadViva(todos, menuAbierto);
+
+  /*
+    El embudo de la cabecera, igual que en la lista: icono solo, con el conteo de
+    lo que la vista esconde en el nombre accesible. Las dependencias son todo lo
+    que pinta —`doneFilter` decide si el numero se dice, `ocultos` es el numero y
+    `t` lo escribe—, o el header se queda con el conteo anterior.
+  */
+  useHeaderAction(
+    () => (
+      <BookmarkFilterButton
+        testID="unclassified-filter-button"
+        doneFilter={doneFilter}
+        hiddenDone={ocultos}
+        onPress={() => setFiltrosAbiertos(true)}
+      />
+    ),
+    [t, ocultos, doneFilter],
+  );
 
   /*
     `filas` **se fue**: el nombre que cae al host, el subtitulo que junta host y
@@ -106,13 +160,50 @@ export default function UnclassifiedScreen() {
 
   if (isLoading) return <View style={{ flex: 1 }} />;
 
+  /*
+    Que vacio toca, con la misma funcion pura que la lista y la coleccion: "no
+    hay nada sin clasificar", "terminaste de clasificar lo que habia" y "el
+    filtro de hechos no encuentra nada" son tres estados distintos. Pintar el
+    primero en los otros dos borraria trabajo que si existe.
+  */
+  const vacio = bookmarksEmptyKind(visible.length, ocultos, doneFilter);
+
   return (
     <Screen width="reading">
-      {bookmarks.length === 0 ? (
+      {vacio === "empty" ? (
         <EmptyState
           icon="file-tray-outline"
           title={t("bookmarks.inbox.empty.title")}
           description={t("bookmarks.inbox.empty.body")}
+        />
+      ) : vacio === "all-done" ? (
+        /*
+          Aca hay enlaces; lo que pasa es que estan hechos y la vista los
+          esconde. Decir "no hay nada sin clasificar" seria mentir sobre el
+          trabajo que si existe, y el boton que lo muestra es el mismo verbo de
+          la hoja de filtros.
+        */
+        <EmptyState
+          icon="checkmark-done-outline"
+          title={t("bookmarks.allDone.title")}
+          description={t("bookmarks.allDone.body")}
+          action={
+            <Button
+              testID="unclassified-show-done-button"
+              label={t("bookmarks.filterDone")}
+              variant="secondary"
+              size="sm"
+              icon="checkmark-circle-outline"
+              fullWidth={false}
+              onPress={() => setDoneFilter("done")}
+            />
+          }
+        />
+      ) : vacio === "none-done" ? (
+        <EmptyState
+          icon="checkmark-circle-outline"
+          title={t("bookmarks.noDone.title")}
+          description={t("bookmarks.noDone.body")}
         />
       ) : (
         <View style={{ gap: theme.spacing.lg }}>
@@ -122,6 +213,18 @@ export default function UnclassifiedScreen() {
               count: total,
             })}
           />
+          {/*
+            El conteo visible, solo con la vista en pendientes y hechos ocultos:
+            es lo que el embudo ya no puede llevar en la cabecera, y abre la
+            misma hoja.
+          */}
+          {hayHechosOcultos(doneFilter, ocultos) ? (
+            <BookmarkHiddenStrip
+              testID="unclassified-hidden-strip"
+              hiddenDone={ocultos}
+              onPress={() => setFiltrosAbiertos(true)}
+            />
+          ) : null}
           {grupos.map((grupo) => (
             <View key={grupo.workspaceId ?? "sin-asignar"} style={{ gap: theme.spacing.xs }}>
               <AppText variant="caption" tone="subtle">
@@ -171,13 +274,15 @@ export default function UnclassifiedScreen() {
                   /*
                     Marcar, **tambien aqui**, y con la misma guarda que la lista y
                     la coleccion. Esta pantalla era la unica de las tres que
-                    montaba la fila sin esta prop, y como `LinkRow` solo dibuja la
-                    casilla y el `leftAction` del swipe cuando la recibe, el
-                    arreglo de `puedeEscribir` no se veia en "sin clasificar" —
-                    justo donde viven los enlaces personales—.
+                    montaba la fila sin esta prop, y `LinkRow` solo dibuja la
+                    casilla y el `leftAction` del swipe cuando la recibe: por eso
+                    el control no aparecia en "sin clasificar", justo donde viven
+                    los enlaces personales.
 
                     La fila no escribe: avisa que se pulso y la pantalla encola.
-                    Un viewer sigue sin recibir el control, porque el servidor
+                    Con la vista en pendientes el enlace sale de la lista en el
+                    siguiente render, igual que en las otras dos pantallas. Un
+                    viewer sigue sin recibir el control, porque el servidor
                     rechazaria su escritura al sincronizar; un enlace sin espacio
                     si lo recibe, porque solo llega a su dueno.
                   */
@@ -190,6 +295,21 @@ export default function UnclassifiedScreen() {
           ))}
         </View>
       )}
+      {/*
+        La hoja de la vista, la misma que la lista y la coleccion y sin
+        "Reordenar": el orden a mano reescribe `position` de las filas de una
+        coleccion, y la bandeja cruza espacios. Lo que si comparte es el filtro y
+        el criterio de orden, que son preferencias del aparato.
+      */}
+      <BookmarkViewSheet
+        visible={filtrosAbiertos}
+        onClose={() => setFiltrosAbiertos(false)}
+        doneFilter={doneFilter}
+        setDoneFilter={setDoneFilter}
+        sort={sort}
+        setSort={setSort}
+        hiddenDone={ocultos}
+      />
       {/*
         La misma hoja que la lista, y sin confirmacion propia: la de borrar es
         una pagina de `EntityMenuSheet`, que es donde vivio `BookmarkDeleteSheet`.

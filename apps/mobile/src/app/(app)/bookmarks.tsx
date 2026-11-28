@@ -19,6 +19,7 @@ import { useBookmarkView } from "@/hooks/use-bookmark-view";
 import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import { puedeEscribir } from "@/lib/bookmarks/writability";
 import { useTranslation } from "@/lib/i18n";
 import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
@@ -244,7 +245,7 @@ export default function BookmarksListScreen() {
             escondidos —el vacio de "todo leido" ya lo dice y ofrece lo mismo— y
             abre la misma hoja de filtros que el embudo.
           */}
-          {doneFilter === "pending" && ocultos > 0 ? (
+          {hayHechosOcultos(doneFilter, ocultos) ? (
             <BookmarkHiddenStrip
               testID="bookmarks-hidden-strip"
               hiddenDone={ocultos}

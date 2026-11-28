@@ -27,6 +27,7 @@ import { useScreenSpace } from "@/hooks/use-screen-space";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useWorkspaces } from "@/hooks/use-workspaces";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import { puedeEscribir } from "@/lib/bookmarks/writability";
 import type { ContentRow } from "@/lib/content-order";
 import { toRow } from "@/lib/content-order";
@@ -474,7 +475,7 @@ export default function CollectionScreen() {
             vacio de arriba ya lo dice y ofrece lo mismo— y abre la hoja de filtros,
             que es donde se elige que se ve.
           */}
-          {doneFilter === "pending" && ocultos > 0 ? (
+          {hayHechosOcultos(doneFilter, ocultos) ? (
             <BookmarkHiddenStrip
               testID="collection-hidden-strip"
               hiddenDone={ocultos}
