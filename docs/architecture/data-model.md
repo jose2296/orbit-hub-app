@@ -25,6 +25,8 @@ workspaces ──< memberships >── users
     ├──< lists ──< list_items
     ├──< notes ──< attachments
     └──< invitations
+
+links  from_type/from_id ──▶ to_type/to_id   (crosses the tree, no parent)
 ```
 
 | Table | Notes |
@@ -36,9 +38,28 @@ workspaces ──< memberships >── users
 | `list_items` | Position, completed, priority, tags, `external_id`, `metadata` jsonb, `annotation`, `state_id`: the board column the row is drawn in |
 | `bookmarks` | A saved link: `url`, title and site metadata, the extracted `document` plus `plain_text`, `extraction_state`, `position`, `tags`, `completed` and `priority`. `collection_id` is nullable and `on delete set null`: deleting a collection unfiles its links instead of taking them with it |
 | `notes` | `document` jsonb (portable editor format) plus denormalised `plain_text` for search |
+| `links` | A directed edge between two existing nodes: `from_type`/`from_id` and `to_type`/`to_id`, with `origin` = `manual` \| `mention`. `workspace_id` is nullable — `null` means a personal link, owned through `owner_id` — and the API refuses a link whose two ends live in different spaces; a link with even one end outside a space is personal, because half a link cannot be visible to people who cannot see the other half. `pair_key` is the pair written in canonical order (`type:id` on each side, the two sorted) and is unique |
 | `attachments` | Storage key, never a public URL; size and mime type validated server side |
 | `invitations` | Token, role, expiry, status; single use |
 | `journal_entries` | Owned by the account, not a space: one row per user and calendar day (`date`). Id derived from the account and the day, see [ADR 0033](adr/0033-diario.md) |
+
+A link is not a child of anything. Every other row above hangs from a container —
+`folders.parent_id`, `lists.workspace_id`, `list_items.list_id`, `notes.folder_id` — and a
+browser draws it by asking for children. A link has two references instead of one parent, and
+each end can be any of the seven types (`workspace`, `folder`, `list`, `list_item`, `note`,
+`collection`, `bookmark`), so there is no single column to file it under and it never appears
+in the tree. It **crosses** the hierarchy: `links_from_idx` answers "what points at this" and
+`links_to_idx` answers "what does this point at", the two questions the graph asks at every hop.
+`workspace_id` says which space the pair belongs to, and the API derives it from the two ends
+instead of trusting a client: a link filed in a space one of its ends could not see would be a
+row pointing at something nobody in that space can open.
+
+`pair_key` exists because the identity of a link is the pair and not the row. Three devices
+saving "this note mentions that list" each mint their own `id`; without a canonical key the
+table would hold three edges for one relationship, and deleting it on one device would leave
+two. Sorting the two `type:id` strings makes the key independent of direction — linking A to B
+and B to A is one row — and the unique index covers tombstones too, which is why deleting and
+linking again revives the same row instead of inserting a second one.
 
 `list_items.external_id` points at the provider record (TheMovieDB, Google Books) and
 `metadata` keeps the raw provider payload, so a list renders offline without calling the
@@ -106,6 +127,10 @@ deleted_at    timestamptz null             -- tombstone, never a hard delete
 - `list_items(list_id, position)`.
 - `notes(workspace_id, updated_at desc)` plus a GIN index on `tags` and a trigram index on
   `plain_text` for global search.
+- `links(pair_key)` unique — the pointer to the one row a pair may have, tombstones included.
+- `links(workspace_id, updated_at)` — the pull cursor, like every other syncable table.
+- `links(from_type, from_id)` and `links(to_type, to_id)` — the two directions a walk of the
+  graph goes: "what points at this" and "what does this point at".
 - `sync_operations(operation_id)` unique — the idempotency guarantee.
 
 ## Roles and authorisation

@@ -53,11 +53,12 @@ the fields the screens render, including the ones that are derived rather than s
 | --- | --- |
 | `workspace` | `role` of the requesting user, `memberCount` |
 | `list` | `itemCount` (non deleted items) |
+| `bookmark`, `link` | nothing beyond `role` and `shared`, which say what the reader may do with the row and not what it is; every other field is a column. A link with no space answers `owner`/`false`, like an unassigned bookmark |
 | `folder`, `list_item`, `dashboard` | nothing: the table already holds everything |
 
 A projection that omits one of these does not fail loudly. The screen renders a blank role or a
 literal `{count}` placeholder, which is why each of these fields is covered by a test in
-`apps/api/test/sync.test.ts`.
+`apps/api/test/sync.test.ts`, and the links by one in `apps/api/test/links-sync.test.ts`.
 
 Two traps worth remembering when writing these queries with Drizzle:
 
@@ -147,3 +148,13 @@ local store so the indicator is correct with no connectivity.
   other. The write that loses is not applied and is not silently discarded either: it is
   dropped from the outbox and shown for review. Editing two different columns of the same
   board at the same time is enough to get there.
+- A link whose membership moves stays cached on devices that already had it. The pull filters
+  by the row's current `workspaceId`, so a device that pulled it under the old space keeps its
+  copy: the stream carries no record saying the link left. The server rewrites `workspaceId`
+  and `ownerId` from the two ends on both write paths that can change them, but the cache on
+  the other devices is corrected only when something deletes the row.
+- A grant on a single node does not deliver that space's links. A grantee receives the folder
+  or the list they were given and, for a whole space, everything in it; a link belongs to the
+  space and not to a node, so a folder or list grant brings no link rows, and a link itself is
+  not grantable in this phase. The shape is the bookmark's: sharing these entities is its own
+  piece of work.
