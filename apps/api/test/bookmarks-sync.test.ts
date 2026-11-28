@@ -506,24 +506,41 @@ describe('el estado y la prioridad viajan por sync', () => {
 
   it('una prioridad desconocida cae a none en vez de tumbar el push', async () => {
     // Un cliente de una version futura con un cuarto valor no pierde el enlace
-    // por un campo que no es suyo. La regla ya vive en el sanitizador y la
-    // creacion la repite sobre su fila; lo que se vigila aca es que las dos
-    // coincidan y que el push siga respondiendo `applied`.
+    // por un campo que no es suyo.
+    //
+    // El valor conocido se escribe **primero**, y a proposito: la fila nace en
+    // `none`, que es tambien el default de la columna, asi que un test que solo
+    // mire la caida no distingue "se coacciono a none" de "nunca se escribio", y
+    // pasaria igual con la entrada del allow-list borrada. Con `high` escrito
+    // antes, el segundo push tiene algo que deshacer y el `none` final es una
+    // prueba.
     const user = await createVerifiedUser(api);
     const workspace = await createWorkspace(user, 'Personal');
     const bookmark = await createBookmark(user, workspace.id);
 
-    const response = await push(user, [
+    const conocida = await push(user, [
       operation({
         entity: 'bookmark',
         kind: 'update',
         entityId: bookmark.id,
         baseVersion: bookmark.version,
+        payload: { priority: 'high' },
+      }),
+    ]);
+    expect(conocida.body.data.results[0].status).toBe('applied');
+    expect(row(await pull(user), 'bookmark', bookmark.id)?.priority).toBe('high');
+
+    const desconocida = await push(user, [
+      operation({
+        entity: 'bookmark',
+        kind: 'update',
+        entityId: bookmark.id,
+        baseVersion: bookmark.version + 1,
         payload: { priority: 'urgent' },
       }),
     ]);
 
-    expect(response.body.data.results[0].status).toBe('applied');
+    expect(desconocida.body.data.results[0].status).toBe('applied');
     expect(row(await pull(user), 'bookmark', bookmark.id)?.priority).toBe('none');
   });
 });
