@@ -6,6 +6,7 @@ export * from './catalog';
 export * from './common';
 export * from './export';
 export * from './journal';
+export * from './links.js';
 export * from './note-document';
 export * from './people';
 export * from './uuid-v5';
