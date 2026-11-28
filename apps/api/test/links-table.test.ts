@@ -51,7 +51,7 @@ function statement(sql: string, needle: string): string | undefined {
 describe('la tabla links', () => {
   it('declara los dos extremos y el origen con el ancho de su contrato', () => {
     const columns = getTableColumns(links);
-    // `list_item` es el tipo mas largo del contrato y mide 9, asi que 16 deja
+    // `collection` es el tipo mas largo del contrato y mide 10, asi que 16 deja
     // aire sin dejar de ser un tope: un contrato mas ancho que su columna falla
     // en el INSERT y no en el contrato, y este es el ancho que lo impide.
     expect('length' in columns.fromType ? columns.fromType.length : null).toBe(16);
@@ -76,12 +76,23 @@ describe('la tabla links', () => {
 
   it('lleva las columnas de sync que el resto de las tablas lleva', () => {
     const columns = getTableColumns(links);
-    expect(columns.version).toBeDefined();
-    expect(columns.createdAt).toBeDefined();
-    expect(columns.updatedAt).toBeDefined();
+    // El token de concurrencia arranca en 1 y no puede faltar: el motor de sync
+    // compara contra la version que trae el cliente, y un null ahi no es "sin
+    // version", es una comparacion que nunca coincide.
+    expect(columns.version.notNull).toBe(true);
+    expect(columns.version.default).toBe(1);
+    // Las dos marcas las pone la base: un INSERT que las omita sigue teniendo
+    // fila fechada, que es lo que el pull usa para ordenar los cambios.
+    expect(columns.createdAt.notNull).toBe(true);
+    expect(columns.updatedAt.notNull).toBe(true);
+    expect(columns.createdAt.default).toBeDefined();
+    expect(columns.updatedAt.default).toBeDefined();
     // La lapida: un vinculo se borra con un tombstone como todo lo demas, o el
-    // delete no se propaga y la pareja revivida choca con el indice unico.
+    // delete no se propaga y la pareja revivida choca con el indice unico. Nace
+    // en null porque nacer con fecha seria decir que ya esta borrado.
     expect(columns.deletedAt).toBeDefined();
+    expect(columns.deletedAt.notNull).toBe(false);
+    expect(columns.deletedAt.default).toBeUndefined();
   });
 });
 

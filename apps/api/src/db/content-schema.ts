@@ -610,8 +610,8 @@ export type BookmarkRow = typeof bookmarks.$inferSelect;
  * de cada telefono. Ver `packages/contracts/src/links.ts`.
  *
  * `from_type`/`to_type` van en `varchar(16)` porque el tipo mas largo del
- * contrato es `list_item` (9), y `origin` en `varchar(8)` por el mismo motivo: un
- * contrato mas ancho que su columna falla en el INSERT y no en el contrato.
+ * contrato es `collection` (10), y `origin` en `varchar(8)` por el mismo motivo:
+ * un contrato mas ancho que su columna falla en el INSERT y no en el contrato.
  *
  * Los ids de las puntas no llevan clave foranea porque son polimorficos: una
  * columna que puede apuntar a siete tablas no puede declarar siete FK. La
