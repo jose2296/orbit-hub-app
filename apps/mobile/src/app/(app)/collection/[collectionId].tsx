@@ -182,8 +182,8 @@ export default function CollectionScreen() {
     visible: bookmarks,
     hiddenDone: ocultos,
     manual: ordenManual,
-    showDone,
-    setShowDone,
+    doneFilter,
+    setDoneFilter,
     sort,
     setSort,
   } = useBookmarkView(todos);
@@ -241,7 +241,7 @@ export default function CollectionScreen() {
       accesible; `Button` usa esa misma frase para el lector de pantalla, asi que el
       conteo se oye.
     - El numero visible es la **franja sobre la lista** (`BookmarkHiddenStrip`), que
-      abre esta misma hoja y solo aparece con hechos ocultos y sin mostrarlos.
+      abre esta misma hoja y solo aparece en pendientes, con hechos ocultos.
 
     Sigue habiendo **un solo numero**: la franja y el nombre del embudo salen del
     mismo `ocultos`. Lo que cambio es donde se puede dibujar.
@@ -276,7 +276,7 @@ export default function CollectionScreen() {
         >
           <BookmarkFilterButton
             testID="collection-filter-button"
-            showDone={showDone}
+            doneFilter={doneFilter}
             hiddenDone={ocultos}
             onPress={() => setFiltrosAbiertos(true)}
           />
@@ -292,7 +292,7 @@ export default function CollectionScreen() {
           />
         </View>
       ) : null,
-    [coleccion, t, ocultos, showDone],
+    [coleccion, t, ocultos, doneFilter],
   );
 
   /*
@@ -393,12 +393,13 @@ export default function CollectionScreen() {
   if (isLoading) return <View style={{ flex: 1 }} />;
 
   /*
-    Que vacio toca: el de siempre cuando la coleccion no tiene nada, y uno propio
-    cuando lo que hay esta todo hecho y escondido. Comparten pantalla pero no
-    significado —"no tenes nada" y "terminaste" son contrarios— y por eso la
-    decision esta en `bookmarksEmptyKind` y no en un ternario aca.
+    Que vacio toca: el de siempre cuando la coleccion no tiene nada, uno propio
+    cuando lo que hay esta todo hecho y escondido, y otro cuando el filtro pide
+    hechos y no hay ninguno. Comparten pantalla pero no significado —"no tenes
+    nada", "terminaste" y "el filtro de hechos no encuentra nada" son tres cosas—
+    y por eso la decision esta en `bookmarksEmptyKind` y no en un ternario aca.
   */
-  const vacio = bookmarksEmptyKind(bookmarks.length, showDone ? 0 : ocultos);
+  const vacio = bookmarksEmptyKind(bookmarks.length, ocultos, doneFilter);
 
   return (
     <Screen
@@ -433,8 +434,9 @@ export default function CollectionScreen() {
 
           Y **no solo lo dice: lo ofrece**. Quien llega aca quiere ver lo que
           termino, y el boton que lo hace es el mismo verbo de la hoja de filtros;
-          mandarlo a abrir la hoja para encender lo mismo que el texto acaba de
+          mandarlo a abrir la hoja para elegir lo mismo que el texto acaba de
           nombrar es un paso de mas en el unico momento en que se sabe que quiere.
+          "Hechos" y no "Todo": los pendientes son lo que esta viendo como vacio.
         */
         <EmptyState
           icon="checkmark-done-outline"
@@ -443,25 +445,36 @@ export default function CollectionScreen() {
           action={
             <Button
               testID="collection-show-done-button"
-              label={t("bookmarks.showDone")}
+              label={t("bookmarks.filterDone")}
               variant="secondary"
               size="sm"
-              icon="eye-outline"
+              icon="checkmark-circle-outline"
               fullWidth={false}
-              onPress={() => setShowDone(true)}
+              onPress={() => setDoneFilter("done")}
             />
           }
+        />
+      ) : vacio === "none-done" ? (
+        /*
+          El tercero: el filtro pide hechos y la coleccion no tiene ninguno. Decir
+          "sin enlaces todavia" seria mentir sobre los pendientes que si existen y
+          que el filtro esconde a proposito.
+        */
+        <EmptyState
+          icon="checkmark-circle-outline"
+          title={t("bookmarks.noDone.title")}
+          description={t("bookmarks.noDone.body")}
         />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
           {/*
             El conteo visible, **sobre la primera fila** y no en la cabecera: es el
             sitio que queda cuando el boton de arriba se queda en icono. Se monta
-            solo con hechos ocultos y sin mostrarlos —cuando la lista esta vacia el
+            solo en pendientes y con hechos ocultos —cuando la lista esta vacia el
             vacio de arriba ya lo dice y ofrece lo mismo— y abre la hoja de filtros,
-            que es donde se enciende "Mostrar hechos".
+            que es donde se elige que se ve.
           */}
-          {!showDone && ocultos > 0 ? (
+          {doneFilter === "pending" && ocultos > 0 ? (
             <BookmarkHiddenStrip
               testID="collection-hidden-strip"
               hiddenDone={ocultos}
@@ -482,13 +495,15 @@ export default function CollectionScreen() {
               onMenu={() => setEnlaceConMenu(bookmark)}
               /*
                 Marcar escribe en la cache y encola, y la fila no toca el almacen:
-                lo unico que hace es decir que se pulso. Con `showDone` apagado, el
-                enlace sale de la lista en el siguiente render, que es lo que dice
+                lo unico que hace es decir que se pulso. Con la vista en pendientes,
+                el enlace sale de la lista en el siguiente render, que es lo que dice
                 "esto ya esta leido".
 
                 La misma guarda que la prioridad y que `move`: un viewer no recibe
                 el control, porque la escritura se rechazaria en el servidor y el
-                fallo no se veria hasta sincronizar.
+                fallo no se veria hasta sincronizar. Un enlace personal si lo
+                recibe: sin espacio su rol no es un permiso, y el servidor lo acepta
+                porque solo llega a su dueno.
               */
               onToggleDone={
                 puedeEscribir(bookmark) ? () => void toggleBookmarkDone(bookmark) : undefined
@@ -504,7 +519,7 @@ export default function CollectionScreen() {
         ------------------------------------------------------------------
 
         El embudo abre las dos preguntas de la vista y las deja juntas: que se ve
-        —"Mostrar hechos", con cuantos estan ocultos— y en que orden. La hoja es la
+        —pendientes, hechos o todo— y en que orden. La hoja es la
         misma del inbox; aca se le suma "Reordenar", que el inbox no ofrece porque el
         orden a mano es una propiedad de esta coleccion y no de una lista que cruza
         espacios.
@@ -517,8 +532,8 @@ export default function CollectionScreen() {
       <BookmarkViewSheet
         visible={filtrosAbiertos}
         onClose={() => setFiltrosAbiertos(false)}
-        showDone={showDone}
-        setShowDone={setShowDone}
+        doneFilter={doneFilter}
+        setDoneFilter={setDoneFilter}
         sort={sort}
         setSort={setSort}
         hiddenDone={ocultos}

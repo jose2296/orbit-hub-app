@@ -19,9 +19,9 @@ vi.mock('../src/lib/storage/key-value', () => ({
 }));
 
 import {
-  readShowDonePreference,
+  readDoneFilter,
   readSortPreference,
-  saveShowDonePreference,
+  saveDoneFilter,
   saveSortPreference,
 } from '../src/lib/bookmarks/preferences';
 
@@ -32,17 +32,44 @@ beforeEach(() => {
 });
 
 describe('preferencias de bookmarks', () => {
-  it('sin nada guardado arranca con los hechos ocultos y orden reciente', () => {
-    expect(readShowDonePreference()).toBe(false);
+  it('sin preferencia arranca en pendientes, y orden reciente', () => {
+    expect(readDoneFilter()).toBe('pending');
     expect(readSortPreference()).toBe('recent');
   });
 
-  it('lo guardado se lee de vuelta', () => {
-    saveShowDonePreference(true);
-    expect(readShowDonePreference()).toBe(true);
+  it('migra la clave vieja: showDone true era "todo"', () => {
+    /*
+      La clave vieja era un booleano —`Mostrar hechos`— y el trío separa "solo
+      hechos" de "todo". Un `true` significa que la persona ya habia elegido ver
+      lo hecho **y lo pendiente**, que es exactamente `all`; leerlo como `done`
+      escondería los pendientes que antes veia.
+    */
+    datos.set('bookmarks.showDone', 'true');
+    expect(readDoneFilter()).toBe('all');
+  });
 
-    saveShowDonePreference(false);
-    expect(readShowDonePreference()).toBe(false);
+  it('un showDone viejo apagado sigue siendo pendientes', () => {
+    datos.set('bookmarks.showDone', 'false');
+    expect(readDoneFilter()).toBe('pending');
+  });
+
+  it('la clave nueva gana sobre la vieja', () => {
+    datos.set('bookmarks.showDone', 'true');
+    datos.set('bookmarks.doneFilter', 'done');
+    expect(readDoneFilter()).toBe('done');
+  });
+
+  it('lo guardado se lee de vuelta, y una clave nueva corrupta no rompe la vista', () => {
+    saveDoneFilter('done');
+    expect(readDoneFilter()).toBe('done');
+
+    saveDoneFilter('all');
+    expect(readDoneFilter()).toBe('all');
+
+    // Una preferencia vieja o corrupta es una preferencia que se puede ignorar,
+    // no una lista que no se puede dibujar.
+    datos.set('bookmarks.doneFilter', 'archivados');
+    expect(readDoneFilter()).toBe('pending');
 
     saveSortPreference('manual');
     expect(readSortPreference()).toBe('manual');
@@ -52,8 +79,6 @@ describe('preferencias de bookmarks', () => {
   });
 
   it('un orden guardado que no esta en la escala se lee como reciente', () => {
-    // Una preferencia vieja o corrupta es una preferencia que se puede ignorar,
-    // no una lista que no se puede dibujar.
     datos.set('bookmarks.sort', 'urgent');
     expect(readSortPreference()).toBe('recent');
   });

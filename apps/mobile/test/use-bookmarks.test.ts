@@ -273,10 +273,21 @@ describe('estado y orden', () => {
 });
 
 describe('bookmarksEmptyKind', () => {
-  it('distingue "no hay nada" de "esta todo hecho"', () => {
-    expect(bookmarksEmptyKind(0, 0)).toBe('empty');
-    expect(bookmarksEmptyKind(0, 3)).toBe('all-done');
-    expect(bookmarksEmptyKind(2, 3)).toBe('none');
+  it('distingue "no hay nada" de "esta todo hecho", y del filtro de hechos vacio', () => {
+    /*
+      El filtro dejó de ser un booleano: `pending` esconde los hechos, `done`
+      esconde los pendientes y `all` no esconde nada. Cada modo tiene su vacío
+      verdadero, porque decir "no tenés nada" en una vista donde lo que falta es
+      justo lo que el filtro pide es borrar el trabajo de haber elegido el filtro.
+    */
+    // Pendientes: hay hechos escondidos, así que la lista no está vacía, está terminada.
+    expect(bookmarksEmptyKind(0, 3, 'pending')).toBe('all-done');
+    // Hechos: no hay ninguno que mostrar, y eso no es "terminaste".
+    expect(bookmarksEmptyKind(0, 0, 'done')).toBe('none-done');
+    // Pendientes sin nada hecho: la lista está de verdad vacía.
+    expect(bookmarksEmptyKind(0, 0, 'pending')).toBe('empty');
+    // Con filas a la vista no hay vacío que elegir.
+    expect(bookmarksEmptyKind(2, 0, 'all')).toBe('none');
   });
 });
 

@@ -1,11 +1,11 @@
 import type { Bookmark } from "@orbit-hub/contracts";
 import { useMemo, useState } from "react";
 
-import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import type { BookmarkDoneFilter, BookmarkSortMode } from "@/lib/bookmarks/preferences";
 import {
-  readShowDonePreference,
+  readDoneFilter,
   readSortPreference,
-  saveShowDonePreference,
+  saveDoneFilter,
   saveSortPreference,
 } from "@/lib/bookmarks/preferences";
 
@@ -18,27 +18,35 @@ import { applyBookmarkFilters, sortBookmarks } from "./use-bookmarks";
  * cableado. La composicion la hacen las funciones puras de `use-bookmarks`;
  * aqui solo se les pone estado y se persiste la preferencia.
  *
- * `setShowDone` y `setSort` escriben la preferencia y ademas mueven el estado,
+ * `setDoneFilter` y `setSort` escriben la preferencia y ademas mueven el estado,
  * para que el gesto se vea al instante y siga ahi al volver a la pantalla. Si
  * solo escribieran el almacen, un cambio de pantalla perderia el gesto hasta el
  * siguiente montaje; si solo movieran el estado, la eleccion no sobreviviria a
  * cerrar la app.
  */
 export function useBookmarkView(bookmarks: Bookmark[]) {
-  const [showDone, setShowDoneState] = useState(readShowDonePreference);
+  const [doneFilter, setDoneFilterState] = useState<BookmarkDoneFilter>(readDoneFilter);
   const [sort, setSortState] = useState<BookmarkSortMode>(readSortPreference);
 
+  /*
+    Los tres modos en el unico parametro que `applyBookmarkFilters` entiende:
+    `false` pide pendientes, `true` pide hechos y `undefined` no tiene opinion.
+    La traduccion vive aqui y no en cada pantalla porque es la misma para las dos,
+    y `undefined` no puede confundirse con `false`: confundirlos es justo lo que
+    hacia que "todo" se viera como "pendientes".
+  */
   const visible = useMemo(
     () =>
       sortBookmarks(
-        applyBookmarkFilters(bookmarks, { completed: showDone ? undefined : false }),
+        applyBookmarkFilters(bookmarks, {
+          completed: doneFilter === "pending" ? false : doneFilter === "done" ? true : undefined,
+        }),
         sort,
       ),
-    [bookmarks, showDone, sort],
+    [bookmarks, doneFilter, sort],
   );
-  // Cuantos hechos se estan escondiendo: el numero del boton de la cabecera y el
-  // de la hoja de filtros. Sale de la lista entera y no de `visible`, que ya los
-  // dejo afuera.
+  // Cuantos hechos hay: el numero del boton de la cabecera y el de la hoja de
+  // filtros. Sale de la lista entera y no de `visible`, que ya los dejo afuera.
   const hiddenDone = useMemo(() => bookmarks.filter((b) => b.completed).length, [bookmarks]);
 
   /*
@@ -50,14 +58,14 @@ export function useBookmarkView(bookmarks: Bookmark[]) {
   */
   const manual = useMemo(() => sortBookmarks(bookmarks, "manual"), [bookmarks]);
 
-  const setShowDone = (value: boolean) => {
-    saveShowDonePreference(value);
-    setShowDoneState(value);
+  const setDoneFilter = (value: BookmarkDoneFilter) => {
+    saveDoneFilter(value);
+    setDoneFilterState(value);
   };
   const setSort = (value: BookmarkSortMode) => {
     saveSortPreference(value);
     setSortState(value);
   };
 
-  return { visible, hiddenDone, manual, showDone, setShowDone, sort, setSort };
+  return { visible, hiddenDone, manual, doneFilter, setDoneFilter, sort, setSort };
 }

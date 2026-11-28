@@ -211,13 +211,17 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     //
     // La lista lleva **todo lo que el header pinta**, y no solo lo que lo abre: el
     // embudo de al lado anuncia en su nombre accesible el contador de lo que la
-    // vista esconde, asi que `ocultos` y `showDone` tambien estan. Un valor que se
-    // pinta y no esta en esta lista es un header que se queda con el numero de la
-    // vez anterior —y que un lector de pantalla sigue anunciando—.
+    // vista esconde, asi que `ocultos` y el filtro (`doneFilter`, que decidio si el
+    // numero se dice) tambien estan. Un valor que se pinta y no esta en esta lista
+    // es un header que se queda con el numero de la vez anterior —y que un lector
+    // de pantalla sigue anunciando—.
+    //
+    // El cuarto elemento era `showDone`, un booleano; el filtro de tres estados lo
+    // reemplazo y la lista tiene que nombrar el valor nuevo, no el viejo.
     const fuente = codigo();
 
     expect(fuente).toMatch(
-      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t, ocultos, showDone\],/,
+      /useHeaderAction\([\s\S]*?\?\s*\([\s\S]*?\)\s*:\s*null,[\s\S]*?\[coleccion, t, ocultos, doneFilter\],/,
     );
     expect(fuente).toContain("setColeccionConMenu(coleccion)");
   });
@@ -264,7 +268,13 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     */
     const fuente = codigo();
 
-    expect(fuente).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    // El filtro de tres estados: la franja solo tiene sentido en pendientes, que
+    // es el unico modo que esconde los hechos. Antes era `!showDone`; con el trio
+    // el equivalente es `doneFilter === "pending"`, y "hechos" o "todo" la dejan
+    // fuera aunque haya hechos, porque ahi no se esconden.
+    expect(fuente).toMatch(
+      /doneFilter === "pending" && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/,
+    );
     // Y que abre la misma hoja: una franja que cuenta y no lleva a ningun lado es
     // un numero sin salida.
     expect(fuente).toMatch(
@@ -293,8 +303,8 @@ describe("el esqueleto es el de una pantalla con cabecera, no uno nuevo", () => 
     expect(fuente).toMatch(/useBookmarkView\(todos\)/);
     expect(fuente).not.toContain("applyBookmarkFilters");
     expect(fuente).not.toContain("sortBookmarks");
-    expect(fuente).not.toContain("readShowDonePreference");
-    expect(fuente).not.toContain("saveShowDonePreference");
+    expect(fuente).not.toContain("readDoneFilter");
+    expect(fuente).not.toContain("saveDoneFilter");
     expect(fuente).not.toContain("readSortPreference");
     expect(fuente).not.toContain("saveSortPreference");
   });

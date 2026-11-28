@@ -2,7 +2,7 @@ import type { Bookmark } from "@orbit-hub/contracts";
 import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import type { BookmarkSortMode, BookmarkDoneFilter } from "@/lib/bookmarks/preferences";
 import { PRIORITY_RANK } from "@/lib/lists/item-presentation";
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
 import type { CachedEntity } from "@/lib/offline";
@@ -195,18 +195,26 @@ export function sortBookmarks(
 /**
  * Que vacio toca, cuando no se ve ningun enlace.
  *
- * Existe porque "no hay nada" y "esta todo hecho" son dos estados distintos y
- * solo uno de ellos es el final de la lista: reusar el mismo vacio convierte
- * "terminaste" en "no tenes nada", que es exactamente lo contrario. La pantalla
- * le pasa lo que ve y lo que esta escondiendo; el criterio vive aca, en una
- * funcion pura, para que se pueda comprobar sin montar nada.
+ * Existe porque "no hay nada", "esta todo hecho" y "el filtro de hechos no
+ * encuentra nada" son tres estados distintos y solo uno de ellos es el final de
+ * la lista: reusar el mismo vacio convierte "terminaste" en "no tenes nada", que
+ * es exactamente lo contrario. La pantalla le pasa lo que ve, cuantos hechos hay
+ * y que filtro esta activo; el criterio vive aca, en una funcion pura, para que
+ * se pueda comprobar sin montar nada.
+ *
+ * `doneFilter` importa porque el mismo `visibleCount === 0` significa cosas
+ * distintas segun lo que se este pidiendo: en `pending` es "terminaste", en
+ * `done` es "todavia no marcaste ninguno" y en `all` es "no hay nada".
  */
 export function bookmarksEmptyKind(
   visibleCount: number,
   hiddenDoneCount: number,
-): "none" | "empty" | "all-done" {
+  doneFilter: BookmarkDoneFilter,
+): "none" | "empty" | "all-done" | "none-done" {
   if (visibleCount > 0) return "none";
-  return hiddenDoneCount > 0 ? "all-done" : "empty";
+  if (doneFilter === "done") return "none-done";
+  if (doneFilter === "pending" && hiddenDoneCount > 0) return "all-done";
+  return "empty";
 }
 
 export function useBookmarks(filters: BookmarkFilters = {}) {
