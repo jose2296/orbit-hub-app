@@ -1541,9 +1541,9 @@ export class SyncService {
           /*
             **Regla 7.** La identidad de un vinculo es la pareja, no la fila.
 
-            Se busca la clave antes de insertar, y por eso `findEntity` no sirve:
-            el mismo par llega con el id de cada dispositivo. Tres finales y no
-            dos:
+            Se busca la clave antes de insertar y no por id: `pair_key` es la
+            columna unica, y una fila escrita antes de que el id se derivara del
+            par conserva el id que le toco. Tres finales y no dos:
 
             - existe y esta viva: la operacion se responde con su version y no se
               escribe nada --salvo que la pertenencia haya cambiado, que se
