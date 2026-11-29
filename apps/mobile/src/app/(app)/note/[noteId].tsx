@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, Pressable, View } from "react-native";
 
 import { NoteAttachments } from "@/components/notes/note-attachments";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { SaveTemplateSheet } from "@/components/notes/save-template-sheet";
 import { useHeaderAction } from "@/components/ui/header-action";
@@ -518,6 +519,24 @@ export default function NoteScreen() {
           autosave.schedule();
         }}
       />
+      {/*
+        Lo que esta nota tiene enlazado, debajo del texto.
+
+        El `@` de una nota crea el vinculo; este panel lo ensena desde los dos
+        lados y deja enlazar a mano. Un vinculo que viene de una mencion no se
+        desenlaza aqui — el chip sigue escrito y el proximo guardado lo
+        resucitaria — y la seccion lo dice y manda a borrar el `@`.
+
+        **Plegado, y no abierto.** Este editor es `flex: 1` con su propio scroll
+        y `NoteEditor` no tiene un hueco al final del documento donde meter
+        contenido: la seccion es hermana suya, asi que abierta seria un pie
+        permanente que le quita alto al texto —tambien con el teclado en
+        pantalla— y que no se puede apartar scrolleando, porque no esta dentro
+        de nada que scrollee. En una linea descansa y sigue ahi: "Vinculos · N".
+      */}
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <LinkedEntitiesSection entity={{ type: "note", id: note.id }} collapsible />
+      </View>
       <EntityMenuSheet
         ctx={menuNota.ctx}
         icon={menuNota.icon}

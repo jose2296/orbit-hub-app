@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import Animated, {
@@ -17,8 +18,13 @@ import { FiltersBody } from "@/components/lists/item-picker";
 import { ListControls } from "@/components/lists/list-controls";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { FloatingButton } from "@/components/ui/floating-button";
+import {
+  FLOATING_BUTTON_CLEARANCE,
+  FLOATING_BUTTON_MARGIN,
+  FloatingButton,
+} from "@/components/ui/floating-button";
 import { ItemEditSheet } from "@/components/lists/item-edit-sheet";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { ColumnMenuSheet } from "@/components/lists/column-menu-sheet";
 import { ExportResultSheet } from "@/components/export/export-result-sheet";
@@ -145,6 +151,7 @@ const PAGE_MAX = 320;
  */
 export default function BoardScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const t = useTranslation();
   const router = useRouter();
   const { listId } = useLocalSearchParams<{ listId: string }>();
@@ -2050,6 +2057,45 @@ export default function BoardScreen() {
             </GestureDetector>
           </View>
         ) : null}
+      </View>
+
+      {/*
+        Lo enlazado con el tablero, y **plegado**: un tablero ocupa la ventana
+        entera (`scroll={false}`, columnas con su propio scroll), asi que un
+        panel abierto de par en par le quitaria el sitio a las columnas. Descansa
+        en una linea y se abre al tocarla; la seccion ya se lleva su propio
+        scroll dentro.
+
+        Y va aqui, no en `list/[listId].tsx`: el tablero no pasa por esa
+        pantalla —lo redirige— y sin esto un vinculo a un tablero seria un
+        vinculo que solo se ve desde el otro lado.
+      */}
+      <View
+        style={{
+          /*
+            Sin `paddingHorizontal`: el `Screen` de este tablero ya lo pone, y el
+            margen de mas dejaba la fila a 32 donde las columnas empiezan a 16.
+          */
+          /*
+            El hueco de abajo lo toma la fila y no el `Screen`, porque el tablero
+            es `edgeToEdge` y ahi el pie de la pagina vale cero: con la barra de
+            gestos debajo, el texto quedaba sobre ella. Es el margen con el que se
+            dibuja el `+` —el mismo numero del boton, no otro— y el inset del
+            sistema cuando lo hay.
+          */
+          paddingBottom: Math.max(insets.bottom, FLOATING_BUTTON_MARGIN),
+          /*
+            Y por la derecha, lo que ocupa el `+` con su margen: esta fila
+            comparte el borde inferior con el boton y el chevron acababa debajo
+            de el. Es el tablero y la lista de cine, que son las dos pantallas
+            cuyo panel descansa pegado al borde inferior; en la nota no hay boton
+            flotante, y en la lista y la coleccion el panel vive dentro de un
+            scroller y se puede apartar.
+          */
+          paddingRight: FLOATING_BUTTON_CLEARANCE + theme.spacing.xs,
+        }}
+      >
+        <LinkedEntitiesSection entity={{ type: "list", id: list.id }} collapsible />
       </View>
 
       {/*

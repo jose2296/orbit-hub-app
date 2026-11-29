@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { syncableEntitySchema } from './api.js';
 import { uuidSchema } from './common.js';
+import { uuidV5 } from './uuid-v5.js';
 import { nodeAccessSchema } from './workspace.js';
 
 /**
@@ -150,4 +151,32 @@ export function pairKeyOf(
   const from = `${fromType}:${fromId.toLowerCase()}`;
   const to = `${toType}:${toId.toLowerCase()}`;
   return from <= to ? `${from}|${to}` : `${to}|${from}`;
+}
+
+/**
+ * El namespace en el que se derivan los ids de los vinculos.
+ *
+ * Un UUID v4 cualquiera, fijo para siempre y **documentado como namespace**: no
+ * se deriva de ninguna pareja ni de ninguna persona, porque cambiarlo mueve cada
+ * id y los vinculos ya sincronizados quedan sin fila a la que volver. Un UUID v5
+ * necesita un namespace que exista en todos los dispositivos sin consultarlo, y
+ * este es el mismo numero que el del diario en espiritu: una constante, no un
+ * calculo.
+ */
+export const LINK_NAMESPACE = '3f1c8c62-5b1a-4b7e-9c2d-6f0a4d8e2b71';
+
+/**
+ * El id de un vinculo, derivado de la pareja y no inventado por el cliente.
+ *
+ * Dos dispositivos que crean el mismo par sin haberse visto tienen que fabricar
+ * el mismo id. Si cada uno mandara el suyo, el servidor guardaria la fila del
+ * primero y el segundo se quedaria con la operacion aplicada sobre una fila que
+ * su cache nunca recibe: el fantasma que encontro la revision de la etapa 1. El
+ * servidor comprueba el id contra esta misma funcion antes de escribir.
+ *
+ * La entrada es la clave canonica, asi que las dos direcciones del par dan el
+ * mismo id y las mayusculas de los ids ya estan normalizadas ahi.
+ */
+export function linkIdFor(pairKey: string): string {
+  return uuidV5(LINK_NAMESPACE, pairKey);
 }

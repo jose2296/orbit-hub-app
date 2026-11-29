@@ -202,9 +202,11 @@ export class SyncRepository {
   /**
    * La fila de una pareja, **viva o con lapida**.
    *
-   * `findEntity` no sirve para esto: busca por id, y el mismo par llega con el id
-   * del dispositivo que lo manda, que es distinto en cada uno. La identidad de un
-   * vinculo es la pareja, no la fila.
+   * La busqueda va por la clave y no por id: la identidad de un vinculo es la
+   * pareja, que es la columna unica, y una fila escrita antes de que el id se
+   * derivara de ella conserva el id que le toco. El id nuevo es el mismo en todos
+   * los dispositivos (`linkIdFor`), pero encontrar la fila sigue siendo trabajo
+   * de la clave.
    *
    * Las lapidas se devuelven tambien, y por eso esto no filtra por `deleted_at`:
    * `links_pair_key_idx` es unico sobre ellas, asi que volver a enlazar un par

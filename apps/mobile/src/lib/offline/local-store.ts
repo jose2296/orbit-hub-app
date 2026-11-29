@@ -45,6 +45,16 @@ export interface LocalStore {
   initialize(): Promise<void>;
   enqueue(record: PendingOperationRecord): Promise<void>;
   listPending(limit: number): Promise<PendingOperationRecord[]>;
+  /**
+   * Las operaciones pendientes de una entidad y un tipo, sin cupo.
+   *
+   * `listPending` esta acotado por el tamano del lote porque es lo que va a
+   * salir ahora. Quien tiene que razonar sobre lo que todavia no salio no puede
+   * usar ese cupo: un alta encolada detras de un lote lleno sigue existiendo, y
+   * hay que encontrarla para no encolarla dos veces o para retirarla cuando dejo
+   * de quererse.
+   */
+  listPendingFor(entity: SyncEntity, kind: SyncOperationKind): Promise<PendingOperationRecord[]>;
   countPending(): Promise<number>;
   recordAttempt(operationId: string, error: string | null): Promise<void>;
   remove(operationId: string): Promise<void>;
@@ -207,6 +217,18 @@ class ExpoSqliteStore implements NativeStore {
     const rows = await this.db().getAllAsync<OutboxRow>(
       'SELECT * FROM sync_outbox ORDER BY created_at ASC LIMIT ?',
       limit,
+    );
+    return rows.map(toPendingOperation);
+  }
+
+  async listPendingFor(
+    entity: SyncEntity,
+    kind: SyncOperationKind,
+  ): Promise<PendingOperationRecord[]> {
+    const rows = await this.db().getAllAsync<OutboxRow>(
+      'SELECT * FROM sync_outbox WHERE entity = ? AND kind = ? ORDER BY created_at ASC',
+      entity,
+      kind,
     );
     return rows.map(toPendingOperation);
   }
@@ -555,6 +577,15 @@ class WebStorageStore implements LocalStore {
   async listPending(limit: number): Promise<PendingOperationRecord[]> {
     const current = readJson<PendingOperationRecord[]>(webStorage(), WEB_KEYS.outbox, []);
     return [...current].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, limit);
+  }
+
+  async listPendingFor(
+    entity: SyncEntity,
+    kind: SyncOperationKind,
+  ): Promise<PendingOperationRecord[]> {
+    return readJson<PendingOperationRecord[]>(webStorage(), WEB_KEYS.outbox, [])
+      .filter((item) => item.entity === entity && item.kind === kind)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async countPending(): Promise<number> {

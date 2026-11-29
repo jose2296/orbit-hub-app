@@ -1,0 +1,166 @@
+import type { Link, LinkClaim, LinkType } from '@orbit-hub/contracts';
+import { linkClaimSchema, linkIdFor, mentionsOf, pairKeyOf } from '@orbit-hub/contracts';
+
+/**
+ * La reconciliacion de menciones de una nota.
+ *
+ * El documento es la verdad de las menciones: lo que tiene un chip tiene que ser
+ * un vinculo, y lo que ya no lo tiene deja de serlo. Pero hay dos lugares donde
+ * puede estar un vinculo, y mirar uno solo deja afuera el caso mas comun: la
+ * cache tiene lo que el servidor ya contesto, y el outbox tiene lo que todavia
+ * no salio. Un alta que solo esta en el outbox no se puede volver a encolar ni
+ * se puede perder cuando la mencion desaparece antes de sincronizar.
+ *
+ * Solo lo derivable, eso si: un vinculo con `origin = 'manual'` no se puede
+ * reconstruir de nada, y no sale ni en `remove` ni en `cancel`.
+ *
+ * Las funciones son puras y no leen ni escriben nada. La lectura de la cache y
+ * del outbox, y el encolado, viven en `saveNoteAction`, que es quien conoce la
+ * nota; asi una nota se puede guardar sin conectividad y la decision se puede
+ * probar sin un store.
+ */
+
+/** El vinculo que un chip del documento pide. El id sale de la pareja, no del azar. */
+export type WantedLink = {
+  id: string;
+  fromType: 'note';
+  fromId: string;
+  toType: LinkType;
+  toId: string;
+  origin: 'mention';
+};
+
+/** Lo que la reconciliacion necesita de una operacion del outbox. */
+export type PendingLinkOperation = {
+  operationId: string;
+  entity: string;
+  kind: string;
+  entityId: string;
+  payload: string | null;
+};
+
+/** Un create de vinculo encolado y todavia sin salir, con la operacion que lo lleva. */
+export type QueuedLinkCreate = {
+  operationId: string;
+  link: { id: string } & LinkClaim;
+};
+
+/** La clave canonica de las puntas, que es la identidad del vinculo en el servidor. */
+function keyOf(ends: {
+  fromType: LinkType;
+  fromId: string;
+  toType: LinkType;
+  toId: string;
+}): string {
+  return pairKeyOf(ends.fromType, ends.fromId, ends.toType, ends.toId);
+}
+
+/** Un elemento es el mismo escrito en mayusculas que en minusculas. */
+function sameId(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+/**
+ * Los vinculos que el documento de `noteId` pide, con el id ya derivado.
+ *
+ * Un chip a la propia nota se descarta: el contrato y el CHECK de la tabla no
+ * aceptan un vinculo que apunta a su origen, y encolarlo seria una operacion que
+ * el servidor rechaza en cada guardado. El resto ya viene sin repetir del
+ * extractor.
+ */
+export function linksForMentions(noteId: string, document: string): WantedLink[] {
+  const wanted: WantedLink[] = [];
+
+  for (const mention of mentionsOf(document)) {
+    if (sameId(mention.id, noteId)) continue;
+
+    wanted.push({
+      id: linkIdFor(pairKeyOf('note', noteId, mention.type, mention.id)),
+      fromType: 'note',
+      fromId: noteId,
+      toType: mention.type,
+      toId: mention.id,
+      origin: 'mention',
+    });
+  }
+
+  return wanted;
+}
+
+/**
+ * El create de vinculo que una operacion del outbox lleva, o `null`.
+ *
+ * El payload se valida con el contrato y no se castea: una operacion que no dice
+ * las cuatro puntas --o que las dice mal-- no puede contar como un vinculo
+ * existente, o la reconciliacion creeria que el alta ya esta cuando el servidor
+ * la va a rechazar. Un payload corrupto devuelve `null` en vez de lanzar: es una
+ * fila del outbox, no el guardado que la persona pidio.
+ */
+export function queuedLinkCreate(record: PendingLinkOperation): QueuedLinkCreate | null {
+  if (record.entity !== 'link' || record.kind !== 'create') return null;
+  if (record.payload === null) return null;
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(record.payload);
+  } catch {
+    return null;
+  }
+
+  const parsed = linkClaimSchema.safeParse(payload);
+  if (!parsed.success) return null;
+
+  return { operationId: record.operationId, link: { id: record.entityId, ...parsed.data } };
+}
+
+/**
+ * Que hay que crear, que hay que borrar y que hay que retirar del outbox.
+ *
+ * Recibe **todo** lo que haya --la cache entera y el outbox entero-- porque el
+ * alcance es parte de la firma: solo cuenta lo que tiene a `noteId` como extremo
+ * de origen, y lo demas se ignora. Un vinculo `origin = 'mention'` lo produjo el
+ * documento de su nota; el que apunta a esta nota desde otra lo creo aquella, y
+ * borrarlo desde aca borraria un chip que sigue escrito en otro lado.
+ *
+ * Se compara por la pareja y no por el id: la identidad de un vinculo es el par,
+ * y una fila que entro por otro camino --un vinculo manual del mismo par, o una
+ * fila de antes de que el id se derivara-- sigue siendo el mismo vinculo. Por eso
+ * un par que ya existe no se vuelve a crear aunque su id no sea el derivado.
+ *
+ * Los tres resultados tienen destinos distintos:
+ *
+ * - `create`: un `create` nuevo por cada mencion que no existe ni en la cache ni
+ *   en el outbox.
+ * - `remove`: filas de la cache que hay que tombstonear con un `delete`.
+ * - `cancel`: ids de operaciones del outbox que hay que **retirar**. Un alta que
+ *   todavia no salio no se borra con un `delete`: se retira la operacion, porque
+ *   el `delete` se plegaria sobre ella y el servidor recibiria la baja de una
+ *   fila que nunca tuvo.
+ */
+export function reconcileLinks(
+  noteId: string,
+  existing: Link[],
+  queued: QueuedLinkCreate[],
+  wanted: WantedLink[],
+): { create: WantedLink[]; remove: Link[]; cancel: string[] } {
+  const belongsToNote = (ends: { fromType: LinkType; fromId: string }) =>
+    ends.fromType === 'note' && sameId(ends.fromId, noteId);
+
+  const rows = existing.filter(belongsToNote);
+  const pending = queued.filter((record) => belongsToNote(record.link));
+
+  const wantedKeys = new Set(wanted.map(keyOf));
+  const knownKeys = new Set([...rows, ...pending.map((record) => record.link)].map(keyOf));
+
+  return {
+    create: wanted.filter((link) => !knownKeys.has(keyOf(link))),
+    remove: rows.filter(
+      (link) => link.origin === 'mention' && !wantedKeys.has(keyOf(link)),
+    ),
+    cancel: pending
+      .filter(
+        (record) => record.link.origin === 'mention' && !wantedKeys.has(keyOf(record.link)),
+      )
+      .map((record) => record.operationId),
+  };
+}

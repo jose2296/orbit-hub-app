@@ -6,6 +6,7 @@ import { Image, Linking, Pressable, View } from "react-native";
 import type { Bookmark } from "@orbit-hub/contracts";
 
 import { DocumentView } from "@/components/bookmarks/document-view";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { safeLinkTarget } from "@/lib/bookmarks/safe-link";
 import { Button } from "@/components/ui/button";
 import { useHeaderAction } from "@/components/ui/header-action";
@@ -224,6 +225,18 @@ export default function BookmarkReaderScreen() {
   const fecha = fechaDe(fila.updatedAt);
   const lineaMeta = [host, fecha].filter((parte) => parte.length > 0).join(" · ");
 
+  /*
+    Lo enlazado con este bookmark, y por que es un nodo y no cuatro copias.
+
+    Las cuatro ramas del lector devuelven su propia pantalla, asi que el panel se
+    arma una vez aqui y cada rama lo monta al final de su contenido. Una copia
+    por rama seria el mismo panel escrito cuatro veces, que es la forma de que
+    tres digan lo mismo y la cuarta no.
+  */
+  const enlaces = (
+    <LinkedEntitiesSection entity={{ type: "bookmark", id: fila.id }} />
+  );
+
   if (rama === "pendiente") {
     return (
       <Screen width="reading">
@@ -245,6 +258,7 @@ export default function BookmarkReaderScreen() {
           <AppText variant="caption" tone="muted">
             {t("bookmarks.reader.pendingBody")}
           </AppText>
+          {enlaces}
         </View>
       </Screen>
     );
@@ -279,6 +293,7 @@ export default function BookmarkReaderScreen() {
               {t("bookmarks.reader.waitingText")}
             </AppText>
           )}
+          {enlaces}
         </View>
       </Screen>
     );
@@ -323,6 +338,7 @@ export default function BookmarkReaderScreen() {
               onPress={abrirOriginal}
             />
           ) : null}
+          {enlaces}
         </View>
       </Screen>
     );
@@ -345,6 +361,7 @@ export default function BookmarkReaderScreen() {
             icon="refresh-outline"
             onPress={reintentar}
           />
+          {enlaces}
         </View>
       </Screen>
     );
