@@ -6,16 +6,16 @@ import { Sheet } from "@/components/ui/sheet";
 import { AppText } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useTranslation } from "@/lib/i18n";
+import { LINK_TYPE_KEY } from "@/lib/links/labels";
 import type { LinkEnd } from "@/lib/links/panel";
 import {
   linkPickerLevelRows,
   linkPickerOffers,
   linkPickerSearchRows,
-  linkPickerTrail,
 } from "@/lib/links/picker";
 import { readLinkRecords, type LinkRecord } from "@/lib/links/records";
 import { subscribeToLocalStore } from "@/lib/offline";
-import { levelOf, nodeAt, type PickerLevel, type PickerRow } from "@/lib/pickers/entity-levels";
+import { levelOf, nodeAt, pickerHasPath, type PickerLevel, type PickerRow } from "@/lib/pickers/entity-levels";
 
 /**
  * El selector del panel: la cuenta entera, un nivel a la vez.
@@ -103,12 +103,20 @@ export function LinkPickerSheet({
     [types, exclude, query, linked],
   );
 
-  const rows = useMemo(
-    () =>
-      searching
-        ? linkPickerSearchRows(records, options)
-        : linkPickerLevelRows(records, level, options),
+  // La busqueda se indexa una vez por consulta y cada fila trae ya su ruta: pedirla
+  // al pintar recorria la cuenta entera por fila y por cada tecla.
+  const searchRows = useMemo(
+    () => (searching ? linkPickerSearchRows(records, options) : []),
+    [records, options, searching],
+  );
+  const levelRows = useMemo(
+    () => (searching ? [] : linkPickerLevelRows(records, level, options)),
     [records, level, options, searching],
+  );
+  const rows: PickerRow[] = searching ? searchRows : levelRows;
+  const trails = useMemo(
+    () => new Map(searchRows.map((row) => [row.key, row.trail])),
+    [searchRows],
   );
 
   const here = useMemo(() => nodeAt(records, level), [records, level]);
@@ -140,6 +148,7 @@ export function LinkPickerSheet({
         // Buscando, los resultados son de toda la cuenta y el nivel abierto no
         // dice donde estan: se manda la ruta en cada fila y no se pinta el camino.
         current={searching ? null : here}
+        hasPath={!searching && pickerHasPath(path)}
         onBack={up}
         onEnter={enter}
         onPick={pick}
@@ -147,7 +156,11 @@ export function LinkPickerSheet({
         backLabel={t("common.back")}
         pickLabel={t("links.pickThis")}
         emptyLabel={searching ? t("links.pickerEmpty") : t("links.pickerNothingHere")}
-        subtitleOf={searching ? (row) => linkPickerTrail(records, row) : undefined}
+        // Debajo del nombre: la ruta de un resultado o el tipo de la fila. El emoji
+        // solo no le dice "Carpeta" a quien usa un lector de pantalla.
+        subtitleOf={(row) =>
+          searching ? (trails.get(row.key) ?? "") : t(LINK_TYPE_KEY[row.type])
+        }
         above={
           <TextField
             testID="link-picker-search"

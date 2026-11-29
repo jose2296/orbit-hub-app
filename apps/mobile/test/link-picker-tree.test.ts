@@ -8,6 +8,7 @@ import {
   linkPickerOffers,
   linkPickerSearchRows,
   linkPickerTrail,
+  linkPickerTrailIndex,
 } from "@/lib/links/picker";
 import type { LinkRecord } from "@/lib/links/records";
 
@@ -230,6 +231,30 @@ describe("la busqueda del selector de vinculos", () => {
   });
 });
 
+describe("la ruta se indexa una vez, no una vez por fila", () => {
+  it("el indice contesta lo mismo que la consulta suelta, y para varias cosas", () => {
+    const trailOf = linkPickerTrailIndex(CUENTA);
+
+    // Un solo indice para todas las filas de la busqueda: antes se construia un
+    // `Map` con la cuenta entera por cada fila y por cada tecla.
+    expect(trailOf({ type: "list_item", id: WAKANDA })).toBe(
+      "Casa › Cine › Marvel › Películas",
+    );
+    expect(trailOf({ type: "note", id: APUNTES })).toBe("Casa");
+    expect(trailOf({ type: "folder", id: MARVEL })).toBe(
+      linkPickerTrail(CUENTA, { type: "folder", id: MARVEL }),
+    );
+  });
+
+  it("cada resultado de la busqueda ya lleva su ruta", () => {
+    const filas = linkPickerSearchRows(CUENTA, options({ query: "wakanda" }));
+
+    expect(filas.map((fila) => [fila.name, fila.trail])).toEqual([
+      ["Wakanda", "Casa › Cine › Marvel › Películas"],
+    ]);
+  });
+});
+
 describe("la hoja usa el arbol y no una lista plana", () => {
   const raiz = join(import.meta.dirname, "..");
   const hoja = readFileSync(join(raiz, "src/components/links/link-picker-sheet.tsx"), "utf8");
@@ -252,5 +277,22 @@ describe("la hoja usa el arbol y no una lista plana", () => {
     );
 
     expect(lista).toMatch(/item\.enters \? onEnter\(item\) : onPick\(item\)/);
+  });
+
+  it("una fila del nivel dice su tipo con palabras, no solo con el emoji", () => {
+    // La lista plana de antes ponia `t(LINK_TYPE_KEY[item.type])` debajo del
+    // nombre. Al pasar a niveles se quedo el emoji solo, que una persona con
+    // lector de pantalla no oye como "Carpeta".
+    expect(hoja).toContain("LINK_TYPE_KEY");
+
+    const subtitulo = hoja.match(/subtitleOf=\{([\s\S]*?)\n {8}\}/)?.[1] ?? "";
+
+    expect(subtitulo).toContain("LINK_TYPE_KEY[row.type]");
+    // Y buscando, lo que va debajo es la ruta, no el tipo.
+    expect(subtitulo).toContain("trail");
+  });
+
+  it("no reconstruye el indice de la cuenta por cada fila", () => {
+    expect(hoja).not.toContain("linkPickerTrail(records");
   });
 });

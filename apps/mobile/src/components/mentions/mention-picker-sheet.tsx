@@ -7,7 +7,7 @@ import { readMentionRecords } from "@/lib/journal/mention-records";
 import { iconTextOf } from "@/lib/journal/mention-model";
 import type { MentionRecord } from "@/lib/journal/mention-model";
 import { subscribeToLocalStore } from "@/lib/offline";
-import { levelKeyOf, levelOf, levelRows } from "@/lib/pickers/entity-levels";
+import { levelOf, levelRows, nodeAt, pickerHasPath } from "@/lib/pickers/entity-levels";
 import type { PickerLevel, PickerRow } from "@/lib/pickers/entity-levels";
 import type { MentionType } from "@orbit-hub/contracts";
 
@@ -70,10 +70,10 @@ export function MentionPickerSheet({
 
   const level: PickerLevel = path.length === 0 ? null : (path[path.length - 1] ?? null);
   const rows = useMemo(() => levelRows(records, level), [records, level]);
-  const here = useMemo(
-    () => records.find((record) => levelKeyOf(record) === level),
-    [records, level],
-  );
+  // `nodeAt` devuelve `null` en la raiz. Buscar la primera cosa cuyo nivel sea
+  // `null` devolvia la primera nota o el primer enlace de la cuenta, y la hoja
+  // ensenaba su nombre y un boton para mencionar algo que nadie abrio.
+  const here = useMemo(() => nodeAt(records, level), [records, level]);
 
   const enter = (row: PickerRow) => {
     const next = levelOf(row);
@@ -90,7 +90,8 @@ export function MentionPickerSheet({
     >
       <PickerLevelList
         rows={rows}
-        current={here ?? null}
+        current={here}
+        hasPath={pickerHasPath(path)}
         onBack={up}
         onEnter={enter}
         onPick={(row) =>

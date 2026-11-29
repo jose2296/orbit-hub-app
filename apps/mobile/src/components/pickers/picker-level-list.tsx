@@ -13,10 +13,18 @@ export interface PickerLevelListProps<T extends PickerType = PickerType> {
   /** Las filas del nivel, o los resultados de la busqueda. */
   rows: PickerRow<T>[];
   /**
-   * Lo que el nivel tiene abierto. `null` en la lista de espacios, que no tiene
-   * camino de vuelta.
+   * Lo que el nivel tiene abierto. `null` en la lista de espacios y tambien
+   * cuando la cosa abierta ya no esta en la cache: el camino lo dice `hasPath`.
    */
   current: PickerNode<T> | null;
+  /**
+   * Si hay un nivel encima al que volver.
+   *
+   * Va aparte de `current` a proposito: un contenedor borrado o movido desde
+   * otra pestana desaparece de la cache, y sin esto la hoja se quedaba sin
+   * cabecera y sin flecha de vuelta.
+   */
+  hasPath: boolean;
   /** Volver un nivel. */
   onBack: () => void;
   /** Entrar en una fila. */
@@ -31,7 +39,7 @@ export interface PickerLevelListProps<T extends PickerType = PickerType> {
   backLabel: string;
   pickLabel: string;
   emptyLabel: string;
-  /** La ruta de una fila, para un resultado que no esta en el nivel que se ve. */
+  /** Lo que va debajo del nombre: la ruta de un resultado o el tipo de la fila. */
   subtitleOf?: (row: PickerRow<T>) => string | undefined;
   /** Lo que va encima del camino: el buscador, cuando la hoja tiene uno. */
   above?: ReactNode;
@@ -50,6 +58,7 @@ export interface PickerLevelListProps<T extends PickerType = PickerType> {
 export function PickerLevelList<T extends PickerType>({
   rows,
   current,
+  hasPath,
   onBack,
   onEnter,
   onPick,
@@ -67,7 +76,7 @@ export function PickerLevelList<T extends PickerType>({
     <View style={{ gap: theme.spacing.sm, paddingBottom: theme.spacing.md }}>
       {above}
 
-      {current === null ? null : (
+      {hasPath ? (
         <View
           style={{
             flexDirection: "row",
@@ -86,9 +95,9 @@ export function PickerLevelList<T extends PickerType>({
             <Ionicons name="chevron-back" size={20} color={theme.colors.textMuted} />
           </Pressable>
           <AppText variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>
-            {current.name}
+            {current?.name ?? ""}
           </AppText>
-          {onPickCurrent ? (
+          {onPickCurrent && current ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={pickLabel}
@@ -107,7 +116,7 @@ export function PickerLevelList<T extends PickerType>({
             </Pressable>
           ) : null}
         </View>
-      )}
+      ) : null}
 
       {note}
 

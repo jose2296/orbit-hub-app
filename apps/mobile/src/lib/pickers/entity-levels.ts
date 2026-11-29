@@ -200,6 +200,19 @@ export function nodeAt<T extends PickerType>(
 }
 
 /**
+ * Si el nivel que se ve tiene uno encima.
+ *
+ * Se pregunta por el camino y no por la cosa abierta: son dos hechos distintos.
+ * Un contenedor puede desaparecer de la cache mientras la hoja esta abierta
+ * —borrado o movido desde otra pestana— y el nivel sigue teniendo vuelta. Si la
+ * cabecera se pintara solo cuando `nodeAt` encuentra algo, la hoja se quedaria
+ * sin nombre y sin forma de salir.
+ */
+export function pickerHasPath(path: readonly PickerLevel[]): boolean {
+  return path.length > 0;
+}
+
+/**
  * Una fila sin mirar el arbol.
  *
  * Lo usan los resultados de una busqueda, que no estan en el nivel que se ve y

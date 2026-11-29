@@ -10,6 +10,7 @@ import {
   PICKER_TYPE_EMOJI,
   pickerIconText,
 } from "@/lib/pickers/entity-levels";
+import type { PickerNode } from "@/lib/pickers/entity-levels";
 
 export { BOARD_EMOJI };
 
@@ -39,6 +40,14 @@ export interface MentionRecord {
  */
 export const TYPE_EMOJI: Record<MentionType, string> = PICKER_TYPE_EMOJI;
 
-export function iconTextOf(record: Pick<MentionRecord, "type" | "emoji" | "kind">): string {
-  return pickerIconText(record);
+/**
+ * The emoji a record is drawn with.
+ *
+ * It asks for the shape of a record and not for `MentionRecord`: the picker
+ * resolves what is open through the shared tree (`PickerNode`), whose `kind` is
+ * optional because a node does not always carry one. Both are the same
+ * vocabulary, so both can be drawn by the same rule.
+ */
+export function iconTextOf(node: Pick<PickerNode, "type" | "emoji" | "kind">): string {
+  return pickerIconText(node);
 }

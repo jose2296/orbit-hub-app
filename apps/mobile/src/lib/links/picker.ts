@@ -146,14 +146,24 @@ export function linkPickerLevelRows(
  * Quien escribe un nombre no sabe en que carpeta esta: filtrar solo el nivel que
  * se ve diria "no hay nada" sobre algo que existe, que es peor que no buscar.
  * Por eso los resultados salen de cualquier nivel y cada uno lleva su ruta
- * (`linkPickerTrail`), para que se sepa de donde vino.
+ * (`trail`), para que se sepa de donde vino.
+ *
+ * La ruta viene ya resuelta en la fila y no se pide al pintar: el indice de la
+ * cuenta se construye una vez por busqueda, no una vez por fila y por tecla.
  */
+export interface LinkPickerSearchRow extends PickerRow {
+  /** Donde vive la cosa, en nombres: `Casa › Cine › Marvel`. */
+  trail: string;
+}
+
 export function linkPickerSearchRows(
   records: readonly LinkRecord[],
   options: LinkPickerOptions,
-): PickerRow[] {
+): LinkPickerSearchRow[] {
   const buscado = normalise(options.query);
   if (buscado.length === 0) return [];
+
+  const trailOf = linkPickerTrailIndex(records);
 
   return linkPickerCandidates(records, options)
     .filter((record) => normalise(record.name).includes(buscado))
@@ -161,7 +171,31 @@ export function linkPickerSearchRows(
       (a, b) =>
         LINK_TYPES.indexOf(a.type) - LINK_TYPES.indexOf(b.type) || byName(a, b),
     )
-    .map((record) => pickerRowOf(record));
+    .map((record) => ({ ...pickerRowOf(record), trail: trailOf(record) }));
+}
+
+/** La clave de una cosa en el indice, sin mirar mayusculas. */
+function keyOf(type: LinkType, id: string): string {
+  return `${type}:${id.toLowerCase()}`;
+}
+
+function indexOf(records: readonly LinkRecord[]): Map<string, LinkRecord> {
+  return new Map(records.map((record) => [keyOf(record.type, record.id), record]));
+}
+
+/**
+ * La cuenta indexada una vez, para pedirle la ruta de muchas cosas.
+ *
+ * `linkPickerTrail` construye el indice en cada llamada, que esta bien para una
+ * consulta suelta y es caro para pintar filas: seria la cuenta entera por fila y
+ * por tecla. Una busqueda indexa una vez y pregunta todas las veces que haga
+ * falta.
+ */
+export function linkPickerTrailIndex(
+  records: readonly LinkRecord[],
+): (target: Pick<LinkRecord, 'type' | 'id'>) => string {
+  const byKey = indexOf(records);
+  return (target) => trailFrom(byKey, target);
 }
 
 /**
@@ -176,15 +210,20 @@ export function linkPickerTrail(
   records: readonly LinkRecord[],
   target: Pick<LinkRecord, 'type' | 'id'>,
 ): string {
-  const key = (type: LinkType, id: string) => `${type}:${id.toLowerCase()}`;
-  const byKey = new Map(records.map((record) => [key(record.type, record.id), record]));
+  return trailFrom(indexOf(records), target);
+}
+
+function trailFrom(
+  byKey: ReadonlyMap<string, LinkRecord>,
+  target: Pick<LinkRecord, 'type' | 'id'>,
+): string {
   const names: string[] = [];
 
-  let node = byKey.get(key(target.type, target.id));
+  let node = byKey.get(keyOf(target.type, target.id));
   if (node === undefined) return '';
 
   if (node.type === 'list_item' && node.listId !== null) {
-    const list = byKey.get(key('list', node.listId));
+    const list = byKey.get(keyOf('list', node.listId));
     if (list !== undefined) {
       names.unshift(list.name);
       node = list;
@@ -197,14 +236,14 @@ export function linkPickerTrail(
   let folderId = node.folderId;
   while (folderId !== null && !seen.has(folderId)) {
     seen.add(folderId);
-    const folder = byKey.get(key('folder', folderId));
+    const folder = byKey.get(keyOf('folder', folderId));
     if (folder === undefined) break;
     names.unshift(folder.name);
     folderId = folder.folderId;
   }
 
   const space =
-    node.workspaceId === null ? undefined : byKey.get(key('workspace', node.workspaceId));
+    node.workspaceId === null ? undefined : byKey.get(keyOf('workspace', node.workspaceId));
   if (space !== undefined) names.unshift(space.name);
 
   return names.join(' › ');
