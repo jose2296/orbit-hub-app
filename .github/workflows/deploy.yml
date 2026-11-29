@@ -1,0 +1,68 @@
+# Desplegar a producción en el VPS cuando algo entra a `main`.
+#
+# Coolify construye las dos apps desde este repositorio y el VPS, y su API es lo
+# unico que hay que llamar: la API primero y la web despues, porque el bundle web
+# hornea la direccion de la API en tiempo de build.
+#
+# El token vive en `COOLIFY_TOKEN` (secreto del repo) y los uuid de cada app en
+# variables, para que recrear una app en Coolify no obligue a tocar este archivo.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  coolify:
+    runs-on: ubuntu-latest
+    env:
+      COOLIFY_URL: https://coolify.jrz-labs.com
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+
+    steps:
+      - name: Desplegar la API
+        env:
+          APP_UUID: ${{ vars.COOLIFY_API_UUID }}
+        run: |
+          set -euo pipefail
+          echo "desplegando $APP_UUID"
+          respuesta=$(curl -fsS -X POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID" -H "Authorization: Bearer $COOLIFY_TOKEN")
+          despliegue=$(printf '%s' "$respuesta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["deployment_uuid"])')
+          echo "despliegue: $despliegue"
+          for _ in $(seq 1 60); do
+            sleep 15
+            estado=$(curl -fsS "$COOLIFY_URL/api/v1/deployments/$despliegue" -H "Authorization: Bearer $COOLIFY_TOKEN" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
+            echo "estado: $estado"
+            case "$estado" in
+              finished) exit 0 ;;
+              failed|cancelled) echo "el despliegue de la API termino en $estado" >&2; exit 1 ;;
+            esac
+          done
+          echo "se acabo la espera sin estado final para la API" >&2
+          exit 1
+
+      - name: Desplegar la web
+        env:
+          APP_UUID: ${{ vars.COOLIFY_WEB_UUID }}
+        run: |
+          set -euo pipefail
+          echo "desplegando $APP_UUID"
+          respuesta=$(curl -fsS -X POST "$COOLIFY_URL/api/v1/deploy?uuid=$APP_UUID" -H "Authorization: Bearer $COOLIFY_TOKEN")
+          despliegue=$(printf '%s' "$respuesta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["deployment_uuid"])')
+          echo "despliegue: $despliegue"
+          for _ in $(seq 1 60); do
+            sleep 15
+            estado=$(curl -fsS "$COOLIFY_URL/api/v1/deployments/$despliegue" -H "Authorization: Bearer $COOLIFY_TOKEN" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
+            echo "estado: $estado"
+            case "$estado" in
+              finished) exit 0 ;;
+              failed|cancelled) echo "el despliegue de la web termino en $estado" >&2; exit 1 ;;
+            esac
+          done
+          echo "se acabo la espera sin estado final para la web" >&2
+          exit 1
