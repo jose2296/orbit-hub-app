@@ -413,8 +413,10 @@ describe("linkPickerRows", () => {
       emoji: null,
       icon: null,
       workspaceId: null,
+      folderId: null,
       kind: null,
       listId: null,
+      colour: null,
       route: "/",
       ...over,
     };
