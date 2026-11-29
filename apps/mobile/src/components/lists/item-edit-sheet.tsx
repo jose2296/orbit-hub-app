@@ -1216,6 +1216,13 @@ export function ItemEditSheet({
             {!isNew ? (
               <LinkedEntitiesSection
                 entity={{ type: "list_item", id: item!.id }}
+                /*
+                  La seccion vive dentro de esta hoja, que ya es un `Modal`:
+                  adentro el selector y la confirmacion se pintan en linea. Sin
+                  esto, el toque de una fila del selector atravesaba el modal y
+                  navegaba la pantalla de atras sin enlazar nada.
+                */
+                insideSheet
               />
             ) : null}
 

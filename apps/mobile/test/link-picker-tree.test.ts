@@ -285,7 +285,7 @@ describe("la hoja usa el arbol y no una lista plana", () => {
     // lector de pantalla no oye como "Carpeta".
     expect(hoja).toContain("LINK_TYPE_KEY");
 
-    const subtitulo = hoja.match(/subtitleOf=\{([\s\S]*?)\n {8}\}/)?.[1] ?? "";
+    const subtitulo = hoja.match(/subtitleOf=\{([\s\S]*?)\n\s*\}/)?.[1] ?? "";
 
     expect(subtitulo).toContain("LINK_TYPE_KEY[row.type]");
     // Y buscando, lo que va debajo es la ruta, no el tipo.
