@@ -702,10 +702,15 @@ export function mentionsOf(document: string): { type: MentionType; id: string }[
   if (validateNoteDocument(document).length > 0) return [];
 
   // El body desenvuelto, el mismo string que acaba de validar
-  // `validateNoteDocument`. El tokenizador de abajo no puede encontrar un
-  // problema que ese pase no haya encontrado ya sobre el mismo texto.
+  // `validateNoteDocument`. La lista de problemas no se descarta: si el
+  // tokenizador encontrara alguno, el documento no es el que se valido --otra
+  // version del extractor, otro texto-- y devolver menciones de el seria
+  // confiar en una promesa que este pase no hizo. Es la mitad ejecutable del
+  // acoplamiento con el validador.
   const body = unwrapDocumentHtml(document);
-  const tokens = tokenize(body, []);
+  const problemas: DocumentProblem[] = [];
+  const tokens = tokenize(body, problemas);
+  if (problemas.length > 0) return [];
 
   const seen = new Set<string>();
   const found: { type: MentionType; id: string }[] = [];

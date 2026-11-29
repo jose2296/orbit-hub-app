@@ -646,9 +646,12 @@ export const links = pgTable(
     // apunta", que son las dos preguntas que el grafo hace en cada salto.
     index('links_from_idx').on(table.fromType, table.fromId),
     index('links_to_idx').on(table.toType, table.toId),
+    // Exactamente una de las dos: en un espacio, o de una persona. El `or` que
+    // habia antes dejaba pasar una fila con las dos columnas puestas, que se lee
+    // por dos caminos de acceso que no coinciden.
     check(
       'links_owner_or_workspace',
-      sql`${table.workspaceId} is not null or ${table.ownerId} is not null`,
+      sql`(${table.workspaceId} is not null) <> (${table.ownerId} is not null)`,
     ),
     // El contrato ya rechaza un vinculo que apunta a su origen, pero el
     // contrato solo guarda a quien lo usa: una fila que llegue por otra via

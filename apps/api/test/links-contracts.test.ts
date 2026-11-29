@@ -57,9 +57,40 @@ describe('el contrato de un vínculo', () => {
     expect(() => linkSchema.parse({ ...base(), origin: 'sync' })).toThrow();
   });
 
+  /**
+   * Un vinculo vive en un espacio o es de una persona, nunca de las dos y nunca
+   * de nadie. La regla estaba solo en el CHECK de la tabla, y un contrato la
+   * deja sin comprobar en el cliente: el push validaba el reclamo completo con
+   * las dos columnas en `null` y por eso no podia notar la diferencia.
+   */
+  it('rechaza un vinculo con espacio y dueno a la vez', () => {
+    expect(() =>
+      linkSchema.parse({ ...base(), ownerId: crypto.randomUUID() }),
+    ).toThrow(/never both/i);
+  });
+
+  it('rechaza un vinculo sin espacio y sin dueno', () => {
+    expect(() => linkSchema.parse({ ...base(), workspaceId: null })).toThrow(/never both/i);
+  });
+
   it('la clave del par no depende del orden de las puntas', () => {
     expect(pairKeyOf('note', A, 'list_item', B)).toBe(pairKeyOf('list_item', B, 'note', A));
     expect(pairKeyOf('note', A, 'list_item', B)).toBe(`list_item:${B}|note:${A}`);
+  });
+
+  /**
+   * `z.uuid()` acepta un UUID en mayusculas y Postgres lo guarda en minusculas.
+   * Sin normalizar, el mismo par escrito desde dos dispositivos producia dos
+   * claves distintas y la tabla tenia dos filas del mismo vinculo.
+   */
+  it('la clave del par normaliza las mayusculas de los ids', () => {
+    const enMayusculas = 'ABCDEF01-2345-4678-8ABC-ABCDEFABCDEF';
+    const enMinusculas = 'abcdef01-2345-4678-8abc-abcdefabcdef';
+
+    expect(pairKeyOf('note', enMayusculas, 'list_item', B)).toBe(
+      pairKeyOf('note', enMinusculas, 'list_item', B),
+    );
+    expect(pairKeyOf('note', enMayusculas, 'list_item', B)).toContain(enMinusculas);
   });
 
   /**

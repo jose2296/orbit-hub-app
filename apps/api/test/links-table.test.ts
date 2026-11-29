@@ -126,6 +126,10 @@ describe('la migracion que crea links', () => {
     expect(ownerOrWorkspace, 'la migracion no declara links_owner_or_workspace').toBeDefined();
     expect(notSelf, 'la migracion no declara links_not_self').toBeDefined();
     expect(ownerOrWorkspace).toMatch(/CONSTRAINT "links_owner_or_workspace" CHECK/);
+    // La forma tiene que ser un XOR y no un `or`: con `or`, una fila con las dos
+    // columnas puestas pasa, y un vinculo de espacio que ademas es de una persona
+    // no tiene una respuesta unica para "quien lo puede ver".
+    expect(ownerOrWorkspace).toMatch(/\bis not null\)\s*<>\s*\(/);
     expect(notSelf).toMatch(/CONSTRAINT "links_not_self" CHECK/);
   });
 
@@ -216,14 +220,22 @@ describe('los CHECK de links, contra la base', () => {
   });
 
   it('rechaza una fila sin espacio y sin dueno', async () => {
-    // Es la unica regla de pertenencia que esta tabla tiene: un vinculo que no
-    // esta en ningun espacio tiene dueno, y uno sin dueno esta en un espacio. Si
-    // las dos faltan, la fila no le pertenece a nadie y ninguna consulta de
-    // acceso la va a devolver.
+    // Es la mitad del XOR: un vinculo que no esta en ningun espacio tiene dueno,
+    // y uno sin dueno esta en un espacio. Si las dos faltan, la fila no le
+    // pertenece a nadie y ninguna consulta de acceso la va a devolver.
     const rejection = await rejectionOf(row({ workspaceId: null, ownerId: null }));
     expect(rejection.message).toMatch(/links_owner_or_workspace/);
     // 23514 es `check_violation`: el rechazo viene del CHECK y no, por ejemplo,
     // de una FK que falte o de un not null que se haya colado.
+    expect(rejection.code).toBe('23514');
+  });
+
+  it('rechaza una fila con espacio y dueno a la vez', async () => {
+    // La otra mitad, y la que un `or` deja pasar: un vinculo de un espacio que
+    // ademas declara dueno se puede leer por dos caminos que no coinciden, y una
+    // mudanza de la fila deja una de las dos columnas mintiendo.
+    const rejection = await rejectionOf(row({ workspaceId, ownerId }));
+    expect(rejection.message).toMatch(/links_owner_or_workspace/);
     expect(rejection.code).toBe('23514');
   });
 

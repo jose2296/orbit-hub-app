@@ -2,10 +2,11 @@ import type { LinkOrigin, LinkType, SyncOperation } from '@orbit-hub/contracts';
 import { pairKeyOf } from '@orbit-hub/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { getDatabase } from '../src/db/client.js';
 import { links } from '../src/db/content-schema.js';
+import { syncRepository } from '../src/modules/sync/sync-repository.js';
 import { createVerifiedUser, startTestServer } from './helpers';
 import type { TestServer, TestUser } from './helpers';
 
@@ -341,6 +342,52 @@ describe('un vinculo se escribe por el push', () => {
     // responde, no se escribe. Un bump aqui le diria a cada dispositivo que el
     // vinculo cambio cuando es el mismo.
     expect(segunda.version).toBe(primera.version);
+
+    const filas = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(filas).toHaveLength(1);
+    expect(filas[0]?.id).toBe(primera.id);
+  });
+
+  it('un create concurrente del mismo par responde applied con la fila que gano', async () => {
+    /*
+      La carrera real: dos dispositivos crean la misma pareja a la vez. Los dos
+      buscan la clave, los dos no la encuentran, y el segundo choca contra
+      `links_pair_key_idx`. La respuesta era `rejected` y el cliente perdia la
+      operacion de un vinculo que **si existe**; la identidad es la pareja, asi
+      que el segundo tiene que leer la fila que gano y responder con su version.
+
+      La busqueda se simula vacia una sola vez, que es exactamente lo que ve el
+      segundo dispositivo antes del commit del primero. Despues de la violacion,
+      el reintento de lectura es el de verdad.
+    */
+    const { noteId, itemId, actor } = await notaYTarea();
+    const primera = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+
+    const buscar = vi
+      .spyOn(syncRepository, 'findLinkByPairKey')
+      .mockResolvedValueOnce(null);
+    try {
+      const segunda = await enlazar(actor, {
+        fromType: 'list_item',
+        fromId: itemId,
+        toType: 'note',
+        toId: noteId,
+      });
+      expect(segunda.status).toBe('applied');
+      expect(segunda.version).toBe(primera.version);
+    } finally {
+      buscar.mockRestore();
+    }
 
     const filas = await filasDelPar({
       fromType: 'note',
@@ -715,6 +762,10 @@ describe('el permiso del vinculo', () => {
     ]);
 
     expect(intento.body.data.results[0].status).toBe('rejected');
+    // El motivo, y no solo el estado: sin el, este test pasaria con cualquier
+    // otro rechazo del vinculo --un origen invalido, un permiso-- y dejaria de
+    // vigilar que las puntas no se mueven.
+    expect(intento.body.data.results[0].error).toMatch(/cannot change/i);
     const [fila] = await filasDelPar({
       fromType: 'note',
       fromId: noteId,
@@ -723,6 +774,48 @@ describe('el permiso del vinculo', () => {
     });
     expect(fila?.fromId).toBe(noteId);
     expect(fila?.pairKey).toBe(pairKeyOf('note', noteId, 'list_item', itemId));
+  });
+
+  it('el update no puede mudar el vinculo a un espacio ni ponerle dueno', async () => {
+    /*
+      La pertenencia se deriva de las puntas y el cliente no la escribe. La
+      lista blanca del sanitizador descarta `workspaceId` y `ownerId`, y eso
+      solo no alcanza: la operacion respondia `applied`, asi que un cliente
+      creia haber mudado el vinculo y volvia a mandarlo. Un rechazo con motivo es
+      la unica respuesta que no deja esa creencia.
+    */
+    const { workspaceId, noteId, itemId, actor } = await notaYTarea();
+    const otro = await espacio(actor, 'Otro espacio');
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+
+    for (const payload of [{ workspaceId: otro }, { ownerId: actor.userId }]) {
+      const intento = await push(actor, [
+        operation({
+          entity: 'link',
+          kind: 'update',
+          entityId: enlace.id,
+          baseVersion: enlace.version,
+          payload,
+        }),
+      ]);
+      const resultado = intento.body.data.results[0] as Resultado;
+      expect(resultado.status).toBe('rejected');
+      expect(resultado.error).toMatch(/lives where its ends live/i);
+    }
+
+    const [fila] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(fila?.workspaceId).toBe(workspaceId);
+    expect(fila?.ownerId).toBeNull();
   });
 
   it('el origin si se puede corregir, y la clave del par no cambia', async () => {
@@ -809,11 +902,13 @@ describe('la pareja borrada se revive y no se duplica', () => {
     expect(filas[0]?.version).toBe(3);
   });
 
-  it('el revive conserva el origin de la fila y no el de la operacion', async () => {
-    // La reconciliacion de la etapa 2 borra lo que es `mention`, porque se puede
-    // volver a derivar. Si revivir pisara el origen con el de la operacion, un
-    // vinculo manual revivido por una mencion pasaria a ser borrable, y la
-    // reconciliacion borraria un vinculo que alguien hizo a mano.
+  it('un cliente que no manda origen revive el vinculo como manual', async () => {
+    // El contrato pone `manual` cuando el origen no viene, y `manual` es el
+    // ganador de los dos origenes. Es la direccion segura: lo que no se puede
+    // probar derivable no se borra, porque un vinculo recuperado a mano por un
+    // cliente viejo es indistinguible de uno que la persona creo a mano. La otra
+    // direccion --una mencion degradando un vinculo manual-- es la que no pasa,
+    // y la vigila el test de abajo.
     const { noteId, itemId, actor } = await notaYTarea();
     const enlace = await enlazarAplicado(actor, {
       fromType: 'note',
@@ -843,8 +938,133 @@ describe('la pareja borrada se revive y no se duplica', () => {
       toType: 'list_item',
       toId: itemId,
     });
-    expect(fila?.origin).toBe('mention');
+    expect(fila?.origin).toBe('manual');
     expect(fila?.deletedAt).toBeNull();
+  });
+
+  /**
+   * El origen `manual` gana en **los dos** caminos que no insertan.
+   *
+   * Un vinculo que se creo desde un chip y despues se borra y se vuelve a crear
+   * a mano no puede seguir siendo `mention`: la reconciliacion de la etapa 2
+   * borra lo que es derivable, y borraria un acto de la persona. Lo mismo con la
+   * fila que nunca se borro, que es el camino normal --el boton del panel
+   * reenlaza-- y el que se quedaba sin mirar.
+   */
+  it('un vinculo mencionado que se crea a mano pasa a manual, vivo o revivido', async () => {
+    const { workspaceId, noteId, itemId, actor } = await notaYTarea();
+    const otraNota = await nota(actor, workspaceId, 'Otra');
+
+    // Vivo: la pareja ya existe y la segunda operacion se responde sin insertar.
+    await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'mention',
+    });
+    const aMano = await enlazar(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'manual',
+    });
+    expect(aMano.status).toBe('applied');
+    const [viva] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(viva?.origin).toBe('manual');
+
+    // Revivido: se borra y se vuelve a crear a mano.
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'mention',
+    });
+    const borrado = await push(actor, [
+      operation({ entity: 'link', kind: 'delete', entityId: enlace.id, baseVersion: enlace.version }),
+    ]);
+    expect(borrado.body.data.results[0].status).toBe('applied');
+
+    const revival = await enlazar(actor, {
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'manual',
+    });
+    expect(revival.status).toBe('applied');
+    const [revivida] = await filasDelPar({
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(revivida?.origin).toBe('manual');
+  });
+
+  it('una mencion no le quita lo manual a un vinculo, vivo o revivido', async () => {
+    // La otra direccion: `manual` no se puede reconstruir de nada, asi que una
+    // mencion que vuelve a pasar por el mismo par no lo degrada a derivable.
+    const { workspaceId, noteId, itemId, actor } = await notaYTarea();
+    const otraNota = await nota(actor, workspaceId, 'Otra');
+
+    await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'manual',
+    });
+    const mencion = await enlazar(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'mention',
+    });
+    expect(mencion.status).toBe('applied');
+    const [viva] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(viva?.origin).toBe('manual');
+
+    const enlace = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'manual',
+    });
+    const borrado = await push(actor, [
+      operation({ entity: 'link', kind: 'delete', entityId: enlace.id, baseVersion: enlace.version }),
+    ]);
+    expect(borrado.body.data.results[0].status).toBe('applied');
+
+    const revival = await enlazar(actor, {
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'mention',
+    });
+    expect(revival.status).toBe('applied');
+    const [revivida] = await filasDelPar({
+      fromType: 'note',
+      fromId: otraNota,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(revivida?.origin).toBe('manual');
   });
 
   it('el revive recalcula la pertenencia y no deja el vinculo en el espacio viejo', async () => {

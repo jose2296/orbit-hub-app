@@ -1,5 +1,5 @@
 {
-  "id": "3a83f8e4-1f84-45ed-a6c4-adb60d5089c5",
+  "id": "6f79acc7-4bc9-4620-9d5a-0684fc44751f",
   "prevId": "88d9a565-006c-46c2-a0b1-8360b142ff5c",
   "version": "7",
   "dialect": "postgresql",
@@ -1833,7 +1833,7 @@
       "checkConstraints": {
         "links_owner_or_workspace": {
           "name": "links_owner_or_workspace",
-          "value": "\"links\".\"workspace_id\" is not null or \"links\".\"owner_id\" is not null"
+          "value": "(\"links\".\"workspace_id\" is not null) <> (\"links\".\"owner_id\" is not null)"
         },
         "links_not_self": {
           "name": "links_not_self",

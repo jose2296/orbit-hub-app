@@ -12,7 +12,7 @@ CREATE TABLE "links" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"deleted_at" timestamp with time zone,
-	CONSTRAINT "links_owner_or_workspace" CHECK ("links"."workspace_id" is not null or "links"."owner_id" is not null),
+	CONSTRAINT "links_owner_or_workspace" CHECK (("links"."workspace_id" is not null) <> ("links"."owner_id" is not null)),
 	CONSTRAINT "links_not_self" CHECK ("links"."from_id" <> "links"."to_id")
 );
 --> statement-breakpoint

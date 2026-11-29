@@ -17,7 +17,7 @@ import {
   isKnownStateId,
   journalEntryIdFor,
   journalEntryPayloadSchema,
-  linkSchema,
+  linkClaimSchema,
   normalizaColor,
   noteDocumentSchema,
   noteDocumentToPlainText,
@@ -241,6 +241,25 @@ function describeFailureInner(error: unknown): string {
  */
 export function describeFailure(error: unknown): string {
   return describeFailureInner(error);
+}
+
+/**
+ * El codigo de Postgres de un error, bajando por la cadena de causas.
+ *
+ * Drizzle envuelve la violacion del motor en un `DrizzleQueryError` cuyo mensaje
+ * es la sentencia con sus parametros; el codigo (`23505` de clave unica, `23503`
+ * de clave foranea) vive en la causa. Mirar solo arriba no distingue una carrera
+ * del resto de los fallos, y la carrera de un vinculo tiene una respuesta propia.
+ */
+function postgresCode(error: unknown): string | null {
+  let actual: unknown = error;
+  for (let salto = 0; salto < 4; salto += 1) {
+    if (actual === null || typeof actual !== 'object') return null;
+    const code = (actual as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return null;
 }
 
 /**
@@ -539,7 +558,7 @@ export function sanitisePayload(
 
       Lo que **no** hace esta rama es decidir nada: el tipo cerrado, que las dos
       puntas sean distintas y que el origen sea `manual` o `mention` los valida
-      `linkSchema` en el create, y `null` se deja pasar para que sea esa
+      `linkClaimSchema` en el create, y `null` se deja pasar para que sea esa
       validacion --o la del update-- la que lo nombre.
     */
     if (
@@ -1415,25 +1434,18 @@ export class SyncService {
             **Regla 1.** Las dos puntas son del conjunto cerrado, no son la misma
             y el origen es `manual` o `mention`.
 
-            Se valida el reclamo entero contra `linkSchema` y no campo por campo:
+            Se valida el reclamo contra `linkClaimSchema` y no campo por campo:
             es el contrato, asi que un tipo nuevo --o un `origin` nuevo-- entra
             solo el dia que el contrato lo acepte, y esta rama no se queda atras
             en silencio.
 
-            Las dos columnas de pertenencia van en `null` porque en este punto no
-            se conocen: el servidor las decide en las reglas 5 y 6, y la fila que
-            se inserta abajo ya las lleva resueltas. Lo que se valida aqui es el
-            reclamo --que tipo, que id, que origen--, que es lo unico que el
-            cliente manda.
+            Es el reclamo y no el registro entero porque la pertenencia todavia
+            no se conoce: el servidor la decide en las reglas 5 y 6, y la fila
+            que se inserta abajo ya la lleva resuelta. El contrato completo exige
+            exactamente una de `workspaceId` y `ownerId`, y en este punto no hay
+            ninguna que poner.
           */
-          const valida = linkSchema.safeParse({
-            id: operation.entityId,
-            version: 1,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            deletedAt: null,
-            workspaceId: null,
-            ownerId: null,
+          const valida = linkClaimSchema.safeParse({
             fromType: payload['fromType'],
             fromId: payload['fromId'],
             toType: payload['toType'],
@@ -1443,8 +1455,6 @@ export class SyncService {
             // mismo que no tenerla, y un `null` que llegue del cliente tiene que
             // ser un rechazo y no un default.
             ...(payload['origin'] === undefined ? {} : { origin: payload['origin'] }),
-            role: 'editor',
-            shared: false,
           });
           if (!valida.success) {
             throw HttpError.validation(this.primerMotivoDe(valida.error));
@@ -1536,8 +1546,16 @@ export class SyncService {
             la fila revivida y la que ya estaba viva. Una punta que se muda deja
             la fila en el espacio viejo apuntando a algo que sus miembros ya no
             pueden ver, y en el peor caso les enseña el id y el tipo de algo
-            privado. El `origin`, en cambio, no se toca nunca: es procedencia, no
-            pertenencia.
+            privado.
+
+            El `origin` no se copia de la fila vieja ni de la operacion: se
+            **unifica** con `manual` como ganador, y eso vale para los dos
+            finales. `mention` se puede volver a derivar de la nota y `manual` no
+            se reconstruye de nada; si el revive o el reenlace dejaran el origen
+            de la fila guardada cuando la operacion viene a mano, un vinculo
+            mencionado que se borra y se crea a mano quedaria marcado como
+            derivable, y la reconciliacion de la etapa 2 lo borraria. Al reves no:
+            una mencion que pasa por un vinculo manual no lo degrada.
           */
           const pairKey = pairKeyOf(
             enlace.fromType,
@@ -1552,63 +1570,75 @@ export class SyncService {
             const duenioActual = (yaExiste['ownerId'] as string | null) ?? null;
             const mismaPertenencia =
               espacioActual === workspaceDelVinculo && duenioActual === duenioDelVinculo;
+            const origen =
+              yaExiste['origin'] === 'manual' || enlace.origin === 'manual'
+                ? 'manual'
+                : 'mention';
 
             if (yaExiste['deletedAt']) {
-              /*
-                El revive conserva el origen que la fila ya tenia, y no toma el
-                de la operacion.
-
-                `mention` es lo unico que la reconciliacion de la etapa 2 puede
-                borrar, porque se puede volver a derivar del documento; `manual`
-                es un acto de alguien y no se reconstruye de nada. Si el revive
-                pisara `manual` con `mention`, la reconciliacion borraria un
-                vinculo que una persona hizo a mano, que es exactamente lo que el
-                origen existe para distinguir. El origen responde "de donde salio
-                esto" y no cambia; la pertenencia responde "donde vive hoy" y se
-                escribe, que es lo que el comentario de arriba explica.
-              */
               const row = await syncRepository.updateEntity('link', yaExiste.id, {
                 deletedAt: null,
                 workspaceId: workspaceDelVinculo,
                 ownerId: duenioDelVinculo,
+                origin: origen,
               });
               return { status: 'applied', version: row.version };
             }
 
             /*
               Una pareja que nunca se borro tambien puede haber cambiado de
-              pertenencia: reenlazar es la operacion normal --el chip de una nota,
-              el boton del panel--, y una punta se puede haber mudado desde que se
-              enlazo.
+              pertenencia o de origen: reenlazar es la operacion normal --el chip
+              de una nota, el boton del panel--, y una punta se puede haber mudado
+              desde que se enlazo.
 
-              Solo se escribe cuando las dos columnas no coinciden. Cuando
-              coinciden, la respuesta es la de siempre: `applied` con la version
-              de la fila y sin escribir, porque reenlazar lo mismo no puede
-              contarles a todos los dispositivos que el vinculo cambio.
+              Solo se escribe cuando algo no coincide. Cuando coincide, la
+              respuesta es la de siempre: `applied` con la version de la fila y
+              sin escribir, porque reenlazar lo mismo no puede contarles a todos
+              los dispositivos que el vinculo cambio.
             */
-            if (mismaPertenencia) {
+            if (mismaPertenencia && yaExiste['origin'] === origen) {
               return { status: 'applied', version: yaExiste.version };
             }
 
             const row = await syncRepository.updateEntity('link', yaExiste.id, {
               workspaceId: workspaceDelVinculo,
               ownerId: duenioDelVinculo,
+              origin: origen,
             });
             return { status: 'applied', version: row.version };
           }
 
-          const row = await syncRepository.insertEntity('link', {
-            id: operation.entityId,
-            workspaceId: workspaceDelVinculo,
-            ownerId: duenioDelVinculo,
-            fromType: enlace.fromType,
-            fromId: enlace.fromId,
-            toType: enlace.toType,
-            toId: enlace.toId,
-            origin: enlace.origin,
-            pairKey,
-          });
-          return { status: 'applied', version: row.version };
+          try {
+            const row = await syncRepository.insertEntity('link', {
+              id: operation.entityId,
+              workspaceId: workspaceDelVinculo,
+              ownerId: duenioDelVinculo,
+              fromType: enlace.fromType,
+              fromId: enlace.fromId,
+              toType: enlace.toType,
+              toId: enlace.toId,
+              origin: enlace.origin,
+              pairKey,
+            });
+            return { status: 'applied', version: row.version };
+          } catch (error) {
+            /*
+              La carrera de dos dispositivos que crean la misma pareja a la vez:
+              los dos buscaron la clave, ninguno la encontro, y el segundo choca
+              contra `links_pair_key_idx`. Antes la respuesta era `rejected` y el
+              cliente perdia la operacion de un vinculo que **si existe**.
+
+              La identidad es la pareja, asi que el segundo no tiene nada que
+              deshacer: se lee la fila que gano y se le responde con su version,
+              que es la que el primero ya escribio. Cualquier otra violacion sigue
+              subiendo, porque solo el 23505 tiene esta respuesta.
+            */
+            if (postgresCode(error) !== '23505') throw error;
+
+            const concurrente = await syncRepository.findLinkByPairKey(pairKey);
+            if (!concurrente) throw error;
+            return { status: 'applied', version: concurrente.version };
+          }
         }
 
         default:
@@ -1889,6 +1919,20 @@ export class SyncService {
         `origin`, que es lo que la reconciliacion de la etapa 2 necesita.
       */
       const destino = sanitisePayload('link', operacion.payload);
+
+      /*
+        La pertenencia no la escribe el cliente: se deriva de las puntas. El
+        sanitizador descarta `workspaceId` y `ownerId` en silencio, y eso solo no
+        alcanza mientras la operacion responda `applied`: el cliente cree que
+        movio el vinculo y lo vuelve a mandar. Un rechazo con motivo es la unica
+        respuesta que no deja esa creencia.
+      */
+      for (const campo of ['workspaceId', 'ownerId'] as const) {
+        if (operacion.payload?.[campo] === undefined) continue;
+        throw HttpError.validation(
+          'A link lives where its ends live: its workspace and owner cannot be set',
+        );
+      }
 
       for (const punta of ['fromType', 'fromId', 'toType', 'toId'] as const) {
         if (!(punta in destino)) continue;

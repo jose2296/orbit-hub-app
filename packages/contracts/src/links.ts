@@ -40,16 +40,38 @@ export const linkTypeSchema = z.enum(LINK_TYPES);
 export const linkOriginSchema = z.enum(['manual', 'mention']);
 export type LinkOrigin = z.infer<typeof linkOriginSchema>;
 
+/**
+ * Las puntas de un vinculo y de donde salio.
+ *
+ * Es el reclamo que manda el cliente, y no lleva espacio ni dueno: esas dos
+ * columnas las deriva el servidor de las puntas, asi que un create por sync no
+ * las conoce. Por eso esta parte del contrato vive sola y el create la valida
+ * tal cual.
+ */
+const linkEndsShape = {
+  fromType: linkTypeSchema,
+  fromId: uuidSchema,
+  toType: linkTypeSchema,
+  toId: uuidSchema,
+  origin: linkOriginSchema.default('manual'),
+};
+
+/** Un vinculo no apunta a su origen; la explicacion esta en `linkSchema`. */
+export const linkClaimSchema = z.object(linkEndsShape).refine(
+  (value) => value.fromId !== value.toId,
+  {
+    message: 'A link cannot point at itself',
+    path: ['toId'],
+  },
+);
+export type LinkClaim = z.infer<typeof linkClaimSchema>;
+
 export const linkSchema = syncableEntitySchema
   .extend({
     /** `null` = el vinculo no vive en ningun espacio y es solo de quien lo creo. */
     workspaceId: uuidSchema.nullable(),
     ownerId: uuidSchema.nullable(),
-    fromType: linkTypeSchema,
-    fromId: uuidSchema,
-    toType: linkTypeSchema,
-    toId: uuidSchema,
-    origin: linkOriginSchema.default('manual'),
+    ...linkEndsShape,
   })
   .extend(nodeAccessSchema.shape)
   /**
@@ -64,6 +86,20 @@ export const linkSchema = syncableEntitySchema
   .refine((value) => value.fromId !== value.toId, {
     message: 'A link cannot point at itself',
     path: ['toId'],
+  })
+  /**
+   * Un vinculo vive en un espacio o es de una persona, y **exactamente una** de
+   * las dos cosas.
+   *
+   * Sin esto el contrato aceptaba las dos columnas puestas --y las dos en
+   * `null`--: la fila de un espacio con dueno se lee por dos caminos de acceso
+   * que no coinciden, y una sin ninguna de las dos no le pertenece a nadie. La
+   * regla tambien esta en el CHECK de la tabla; aca esta para que el cliente no
+   * pueda creer que mando algo valido.
+   */
+  .refine((value) => (value.workspaceId === null) !== (value.ownerId === null), {
+    message: 'A link lives in a workspace or belongs to a person, never both and never neither',
+    path: ['ownerId'],
   });
 export type Link = z.infer<typeof linkSchema>;
 
@@ -90,6 +126,13 @@ export type Link = z.infer<typeof linkSchema>;
  *
  * El separador es `|`, que no puede salir de un UUID, y por eso la clave se
  * puede volver a partir sin ambiguedad.
+ *
+ * Los ids se normalizan a minusculas antes de ordenar y de unir. `z.uuid()`
+ * acepta mayusculas y Postgres guarda un `uuid` en minusculas, asi que sin esta
+ * linea el mismo par escrito desde dos dispositivos producia dos claves
+ * distintas, y la tabla tenia dos filas del mismo vinculo. Despues de que hay
+ * filas las claves ya no se pueden reescribir: la normalizacion va aca, en el
+ * unico lugar que las produce.
  */
 export function pairKeyOf(
   fromType: LinkType,
@@ -97,7 +140,7 @@ export function pairKeyOf(
   toType: LinkType,
   toId: string,
 ): string {
-  const from = `${fromType}:${fromId}`;
-  const to = `${toType}:${toId}`;
+  const from = `${fromType}:${fromId.toLowerCase()}`;
+  const to = `${toType}:${toId.toLowerCase()}`;
   return from <= to ? `${from}|${to}` : `${to}|${from}`;
 }
