@@ -3,7 +3,12 @@ import * as Crypto from "expo-crypto";
 import type { IconRef, Link } from "@orbit-hub/contracts";
 import { noteDocumentToPlainText } from "@orbit-hub/contracts";
 
-import { linksForMentions, reconcileLinks } from "@/lib/links/reconcile";
+import {
+  linksForMentions,
+  queuedLinkCreate,
+  reconcileLinks,
+  type QueuedLinkCreate,
+} from "@/lib/links/reconcile";
 import {
   enqueueOperation,
   getLocalStoreReady,
@@ -109,29 +114,49 @@ export async function saveNoteAction(noteId: string, changes: NoteChanges): Prom
 /**
  * Ajusta los vinculos derivados de una nota a lo que su documento pide.
  *
- * Lee la cache y no la API: esto corre en cada guardado y tiene que funcionar sin
- * conectividad. Solo mira las filas cuyo extremo de origen es esta nota, porque
- * un vinculo `origin = 'mention'` lo produjo el documento de **su** nota: el que
- * apunta a esta nota desde otra lo creo aquella, y borrarlo aca seria borrar un
- * chip que sigue escrito en otro sitio.
+ * Lee la cache **y el outbox**, y no la API: esto corre en cada guardado y tiene
+ * que funcionar sin conectividad. Las dos fuentes hacen falta porque un alta
+ * recien encolada no esta en `cached_entities`: sin mirar el outbox, cada
+ * autosave volveria a encolar el mismo create, y una mencion que desaparece antes
+ * de sincronizar no tendria fila que borrar y reapareceria en el pull.
  *
- * Las altas se encolan como create y las bajas como delete, en el mismo outbox
- * que la nota. El servidor unifica el origen, asi que un vinculo manual sobre el
- * que ya existe no se vuelve a crear ni se pierde.
+ * Un alta que todavia no salio se retira por su operacion y no se borra con un
+ * `delete`: el delete se plegaria sobre el create y el servidor recibiria la baja
+ * de una fila que nunca tuvo, con los intentos que eso quema.
+ *
+ * El alcance lo pone `reconcileLinks` con el id de la nota. El que apunta a esta
+ * nota desde otra lo creo el documento de aquella, y borrarlo aca seria borrar un
+ * chip que sigue escrito en otro sitio.
  */
 async function reconcileNoteLinks(noteId: string, document: string): Promise<void> {
   const store = await getLocalStoreReady();
-  const rows = await store.listCached("link");
 
-  const existing = rows
-    .map((row) => readRecord<Link>(row))
-    .filter(
-      (link) =>
-        link.fromType === "note" &&
-        link.fromId.toLowerCase() === noteId.toLowerCase(),
-    );
+  const links: Link[] = [];
+  for (const row of await store.listCached("link")) {
+    try {
+      links.push(readRecord<Link>(row));
+    } catch {
+      // Una fila ilegible de la cache no puede tumbar un guardado que ya se hizo:
+      // se ignora, que es lo mismo que hacer con una que no esta.
+    }
+  }
 
-  const { create, remove } = reconcileLinks(existing, linksForMentions(noteId, document));
+  const queued = (await store.listPendingFor("link", "create"))
+    .map(queuedLinkCreate)
+    .filter((record): record is QueuedLinkCreate => record !== null);
+
+  const { create, remove, cancel } = reconcileLinks(
+    noteId,
+    links,
+    queued,
+    linksForMentions(noteId, document),
+  );
+
+  // Primero se retira lo que ya no se pide: si quedara, saldria en el mismo lote
+  // que la baja que la reemplaza.
+  for (const operationId of cancel) {
+    await store.remove(operationId);
+  }
 
   for (const link of create) {
     await enqueueOperation({
