@@ -185,9 +185,9 @@ segunda superficie —el editor ya tiene `@`, que ahora crea el mismo vínculo.
   registro con `workspaceId` y `ownerId` juntos.
 - **API**: crear un vínculo entre dos nodos del mismo espacio aplica y el pull lo devuelve; entre dos
   espacios distintos se rechaza; con un extremo personal el vínculo queda personal y no aparece en el
-  pull de otra persona; un segundo vínculo entre el mismo par choca contra `pair_key` y se reporta
-  como duplicado, no como error; ver un nodo sin poder ver el otro se rechaza; un viewer no puede
-  crear.
+  pull de otra persona; un segundo vínculo entre el mismo par **se aplica sin crear una segunda
+  fila** —el id deriva del par, así que los dos dispositivos coinciden— y nunca es un error; ver un
+  nodo sin poder ver el otro se rechaza; un viewer no puede crear.
 - **Mobile**: `mentionsOf` alimenta la reconciliación —guardar una nota con una mención nueva encola
   un alta con `origin: 'mention'`, quitarla encola una baja de **esa** fila, y un vínculo con
   `origin: 'manual'` sobrevive al guardado aunque su destino no esté mencionado—; el panel agrupa,
