@@ -10,6 +10,7 @@ import {
   BookmarkViewSheet,
 } from "@/components/bookmarks/bookmark-view-sheet";
 import { LinkRow } from "@/components/bookmarks/link-row";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import {
   handlersDeColeccion,
@@ -513,6 +514,18 @@ export default function CollectionScreen() {
           ))}
         </View>
       )}
+
+      {/*
+        Lo enlazado con esta coleccion, al final del contenido.
+
+        Una coleccion es un destino que una nota puede citar con `@`, y hasta
+        ahora ese vinculo no tenia donde verse: el chip se pintaba en la nota y
+        la coleccion no sabia que existia. La seccion es la misma de las otras
+        tres pantallas.
+      */}
+      {coleccion ? (
+        <LinkedEntitiesSection entity={{ type: "collection", id: coleccion.id }} />
+      ) : null}
 
       {/*
         ------------------------------------------------------------------

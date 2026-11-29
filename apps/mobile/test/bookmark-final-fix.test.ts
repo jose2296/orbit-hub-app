@@ -91,6 +91,15 @@ vi.mock("@/components/ui/header-action", () => ({
   },
 }));
 
+/*
+  El panel de vinculos se suplanta: esta prueba mira las ramas del lector y sus
+  botones, y el panel trae su hoja de seleccion, que es medio motor de interfaz
+  que no existe en Node. El panel tiene su propia prueba.
+*/
+vi.mock("@/components/links/linked-entities-section", () => ({
+  LinkedEntitiesSection: () => null,
+}));
+
 vi.mock("@/components/ui/screen", async () => {
   const React = await import("react");
   return {

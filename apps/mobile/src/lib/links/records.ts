@@ -1,0 +1,183 @@
+import { iconRefSchema } from '@orbit-hub/contracts';
+import type { IconRef, LinkType, ListKind } from '@orbit-hub/contracts';
+
+import { hostDe } from '@/lib/bookmarks/title';
+import { getLocalStoreReady } from '@/lib/offline';
+import type { CachedEntity } from '@/lib/offline';
+import { routeForList } from '@/lib/lists/route';
+/**
+ * Lo que el panel sabe de cada cosa a la que puede apuntar un vinculo.
+ *
+ * Es el hermano de `readMentionRecords` y no el mismo lector, por una razon que
+ * importa: una mencion solo puede apuntar a cinco tipos —el extractor de chips
+ * no conoce mas— y un vinculo apunta a siete. Compartir el lector obligaria a
+ * ensenarle a `MentionRecord` dos tipos que el documento no puede citar, y el
+ * dia que el chip los citara el parser los rechazaria en silencio.
+ *
+ * El nombre y la ruta se resuelven al pintar, asi que renombrar el destino no
+ * toca ninguna fila; ver el spec.
+ */
+
+/** El nombre con el que se dibuja un destino que no tiene uno propio. */
+export const LINK_TYPE_EMOJI: Record<LinkType, string> = {
+  workspace: '🏠',
+  folder: '📁',
+  list: '📋',
+  list_item: '✅',
+  note: '📝',
+  collection: '🗂️',
+  bookmark: '🔖',
+};
+
+export interface LinkRecord {
+  type: LinkType;
+  id: string;
+  /** El nombre actual del destino, ya resuelto desde la cache. */
+  name: string;
+  /** El emoji que se dibuja antes del nombre: el que se le dio, o el de su tipo. */
+  emoji: string | null;
+  /** El icono configurado, para dibujarlo con `AppIcon` cuando no es un emoji. */
+  icon: IconRef | null;
+  workspaceId: string | null;
+  /** El tipo de lista, para que un tablero abra el tablero. */
+  kind: ListKind | null;
+  /** La lista de una tarea, que es a donde lleva su ruta. */
+  listId: string | null;
+  /** A donde navega un chip. */
+  route: string;
+}
+
+const TYPES: readonly LinkType[] = [
+  'workspace',
+  'folder',
+  'list',
+  'list_item',
+  'note',
+  'collection',
+  'bookmark',
+];
+
+/** El payload con lo pendiente encima, que es lo que la persona acaba de ver. */
+function merged(row: CachedEntity): Record<string, unknown> {
+  const payload = JSON.parse(row.payload) as Record<string, unknown>;
+  const pending = row.pending ? (JSON.parse(row.pending) as Record<string, unknown>) : {};
+  return { ...payload, ...pending };
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function emojiOf(value: unknown): string | null {
+  const icon = iconRefSchema.safeParse(value);
+  return icon.success && icon.data !== null && icon.data.type === 'emoji'
+    ? icon.data.value
+    : null;
+}
+
+function iconOf(value: unknown): IconRef | null {
+  const icon = iconRefSchema.safeParse(value);
+  return icon.success ? icon.data : null;
+}
+
+/**
+ * El nombre de un registro, que no es el mismo campo en todos los tipos.
+ *
+ * Una coleccion y una carpeta son `name`; una nota, una lista, una tarea y un
+ * libro son `title`; un bookmark es su titulo o, si no tiene, el host de su URL.
+ * Leer `name` para todos convierte cada lista en un chip sin nombre, y leer
+ * `title` para la coleccion hace lo mismo con ella.
+ */
+export function nameOfLinkRecord(
+  type: LinkType,
+  record: Record<string, unknown>,
+): string {
+  if (type === 'workspace' || type === 'folder' || type === 'collection') {
+    return text(record['name']);
+  }
+  if (type === 'bookmark') {
+    return text(record['title']) || hostDe(text(record['url'])) || text(record['url']);
+  }
+  return text(record['title']);
+}
+
+/** La ruta de un chip. Es la misma a la que lleva el buscador para ese tipo. */
+export function routeOfLinkRecord(
+  type: LinkType,
+  id: string,
+  record: Record<string, unknown>,
+): string {
+  switch (type) {
+    case 'workspace':
+      return `/(app)/workspace/${id}`;
+    case 'folder': {
+      const workspaceId = text(record['workspaceId']);
+      // Una carpeta sin espacio es un dato roto y no un destino: se abre la
+      // lista de espacios, que es donde se puede volver a elegir.
+      return workspaceId.length > 0
+        ? `/(app)/workspace/${workspaceId}/folder/${id}`
+        : '/(app)/workspaces';
+    }
+    case 'list':
+      return routeForList({
+        id,
+        kind: (record['kind'] as ListKind | undefined) ?? 'tasks',
+      });
+    case 'list_item': {
+      const listId = text(record['listId']);
+      // La ruta de una tarea es la de su lista, y la decide `routeForList`: un
+      // tablero abre su tablero y una lista de tareas su lista. Sin la lista —un
+      // dato roto— se abre la lista de listas, que es donde se puede elegir.
+      return listId.length > 0
+        ? routeForList({ id: listId, kind: 'tasks' })
+        : '/(app)/lists';
+    }
+    case 'note':
+      return `/(app)/note/${id}`;
+    case 'collection':
+      return `/(app)/collection/${id}`;
+    case 'bookmark':
+      return `/(app)/bookmark/${id}`;
+  }
+}
+
+/** Un registro de la cache como destino de un vinculo, o `null` si no tiene nombre. */
+export function linkRecordOf(
+  type: LinkType,
+  id: string,
+  record: Record<string, unknown>,
+): LinkRecord | null {
+  const name = nameOfLinkRecord(type, record);
+  // Un destino sin nombre es un chip mudo. Se deja fuera, y el vinculo que
+  // apunta a el se pinta "no disponible", que es lo mismo que decir.
+  if (name.length === 0) return null;
+
+  return {
+    type,
+    id,
+    name,
+    emoji: emojiOf(record['icon']) ?? (type === 'collection' ? text(record['emoji']) || null : null),
+    icon: iconOf(record['icon']),
+    workspaceId: text(record['workspaceId']) || null,
+    kind: (record['kind'] as ListKind | undefined) ?? null,
+    listId: text(record['listId']) || null,
+    route: routeOfLinkRecord(type, id, record),
+  };
+}
+
+/** Todo lo vivo y con nombre al que un vinculo puede apuntar, leido de la cache. */
+export async function readLinkRecords(): Promise<LinkRecord[]> {
+  const store = await getLocalStoreReady();
+  const out: LinkRecord[] = [];
+
+  for (const type of TYPES) {
+    const rows = await store.listCached(type);
+    for (const row of rows) {
+      if (row.deletedAt !== null) continue;
+      const record = linkRecordOf(type, row.entityId, merged(row));
+      if (record !== null) out.push(record);
+    }
+  }
+
+  return out;
+}

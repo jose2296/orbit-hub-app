@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, Pressable, View } from "react-native";
 
 import { NoteAttachments } from "@/components/notes/note-attachments";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { SaveTemplateSheet } from "@/components/notes/save-template-sheet";
 import { useHeaderAction } from "@/components/ui/header-action";
@@ -518,6 +519,17 @@ export default function NoteScreen() {
           autosave.schedule();
         }}
       />
+      {/*
+        Lo que esta nota tiene enlazado, debajo del texto.
+
+        El `@` de una nota crea el vinculo; este panel lo ensena desde los dos
+        lados y deja enlazar a mano. Un vinculo que viene de una mencion no se
+        desenlaza aqui — el chip sigue escrito y el proximo guardado lo
+        resucitaria — y la seccion lo dice y manda a borrar el `@`.
+      */}
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <LinkedEntitiesSection entity={{ type: "note", id: note.id }} />
+      </View>
       <EntityMenuSheet
         ctx={menuNota.ctx}
         icon={menuNota.icon}

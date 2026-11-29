@@ -19,6 +19,7 @@ import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { FiltersBody } from "@/components/lists/item-picker";
 import { ListControls } from "@/components/lists/list-controls";
 import { ItemEditSheet } from "@/components/lists/item-edit-sheet";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { ItemOptionsSheet } from "@/components/lists/item-options-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MediaActionsSheet } from "@/components/lists/media-actions-sheet";
@@ -831,7 +832,19 @@ export default function ListScreen() {
   // El pie no lleva acciones. Duplicar y eliminar estan en el menu del header, y
   // un boton rojo de pantalla completa debajo de la lista compite con las filas
   // por el sitio donde el dedo quiere ir.
-  const footer = null;
+  /*
+    Lo que tiene enlazado la lista, debajo de sus tareas.
+
+    Y **de la lista, no de una tarea**: una tarea se enlaza desde su propio
+    panel, que es la hoja que la edita (`ItemEditSheet`), porque una tarea no
+    tiene pantalla propia a la que entrar. Lo que esta pantalla es, como entidad,
+    es la lista, y es la punta que una nota cita con `@`.
+  */
+  const footer = list ? (
+    <View style={{ marginTop: theme.spacing.md }}>
+      <LinkedEntitiesSection entity={{ type: "list", id: list.id }} />
+    </View>
+  ) : null;
 
   /*
     A media list is **its own screen**, and not a branch of this one.

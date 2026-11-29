@@ -24,6 +24,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { useSheetSucio } from "@/components/ui/sheet-sucio";
 import { AppText } from "@/components/ui/text";
 import { NoteEditor } from "@/components/notes/note-editor";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { TextField } from "@/components/ui/text-field";
 import { Segmented } from "@/components/ui/segmented";
 import { descriptionDocumentOf, descriptionIsEmpty } from "@/lib/lists/description";
@@ -1199,6 +1200,23 @@ export function ItemEditSheet({
                 </Pressable>
                 {pistaMarkDone.node}
               </>
+            ) : null}
+
+            {/*
+              Lo enlazado con esta tarea, al final de lo que se edita.
+
+              **Aqui y no en `list/[listId].tsx`** porque una tarea no tiene
+              pantalla propia: se abre en esta hoja, y este es el unico sitio
+              donde la fila esta en contexto. El pie de la lista monta el panel
+              de la **lista**, que es otra entidad y otra punta del vinculo.
+
+              En una tarea nueva no se pinta: no hay fila a la que enlazar hasta
+              que se guarde.
+            */}
+            {!isNew ? (
+              <LinkedEntitiesSection
+                entity={{ type: "list_item", id: item!.id }}
+              />
             ) : null}
 
             {/* Un botón de guardar, y no solo "se guarda al salir del campo".
