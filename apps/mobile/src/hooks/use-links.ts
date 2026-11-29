@@ -5,6 +5,7 @@ import { getLocalStoreReady, subscribeToLocalStore } from '@/lib/offline';
 import { linkEntities, unlinkLink } from '@/lib/links/actions';
 import {
   linkedRowsFor,
+  mentionedTargets,
   otherEndOf,
   type LinkEnd,
   type LinkedGroup,
@@ -42,6 +43,54 @@ import { readLinkRecordsFor, type LinkRecord } from '@/lib/links/records';
  * nombre se resuelve al pintar, asi que renombrar el destino se ve sin tocar
  * ninguna fila.
  */
+/** Lo que el panel de una entidad lee de la cache: vinculos, grupos y destinos. */
+export interface LinkPanelReads {
+  links: CachedLink[];
+  groups: LinkedGroup[];
+  records: ReadonlyMap<string, LinkRecord>;
+}
+
+/**
+ * La lectura del panel, sin React.
+ *
+ * Vive fuera del hook porque es la composicion que hay que poder probar: que
+ * puntas se leen, con que documentos se resuelve la mencion y que filas salen.
+ * El hook solo guarda el resultado en estado, y el aviso del store vuelve a
+ * llamar aqui.
+ *
+ * Una nota se lee **con su propia punta**, y eso no es un detalle de
+ * optimizacion: es lo unico que dice si un enlace manual esta ademas escrito en
+ * el texto. Sin su documento, el panel ofreceria desenlazar un par que la nota
+ * sigue mencionando y el proximo guardado lo resucitaria.
+ */
+export async function readLinkPanel(entity: LinkEnd): Promise<LinkPanelReads> {
+  const store = await getLocalStoreReady();
+  const rows = await store.listCached('link');
+
+  const side: LinkEnd = { type: entity.type, id: entity.id };
+  const alive = rows
+    .map(linkFromRow)
+    .filter((link): link is CachedLink => link !== null && link.deletedAt === null);
+
+  // Solo las puntas de los vinculos de **esta** entidad, y sin repetir: el
+  // resto de filas de la cache no tiene nada que ver con lo que se pinta.
+  const ends: LinkEnd[] = [];
+  for (const link of alive) {
+    const other = otherEndOf(link, side);
+    if (other !== null) ends.push(other);
+  }
+  if (entity.type === 'note') ends.push(side);
+
+  const { records, documents } = await readLinkRecordsFor(ends);
+  const mentioned = mentionedTargets(alive, side, documents);
+
+  return {
+    links: alive,
+    groups: linkedRowsFor(alive, side, new Set(records.keys()), mentioned),
+    records,
+  };
+}
+
 export function useLinks(entity: LinkEnd) {
   const { type, id } = entity;
   const [links, setLinks] = useState<CachedLink[]>([]);
@@ -50,27 +99,14 @@ export function useLinks(entity: LinkEnd) {
   const [isLoading, setIsLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const store = await getLocalStoreReady();
-    const rows = await store.listCached('link');
+    const { links: read, groups: grouped, records: readRecords } = await readLinkPanel({
+      type,
+      id,
+    });
 
-    const lado: LinkEnd = { type, id };
-    const vivos = rows
-      .map(linkFromRow)
-      .filter((link): link is CachedLink => link !== null && link.deletedAt === null);
-
-    // Solo las puntas de los vinculos de **esta** entidad, y sin repetir: el
-    // resto de filas de la cache no tiene nada que ver con lo que se pinta.
-    const puntas: LinkEnd[] = [];
-    for (const link of vivos) {
-      const otro = otherEndOf(link, lado);
-      if (otro !== null) puntas.push(otro);
-    }
-
-    const porClave = await readLinkRecordsFor(puntas);
-
-    setLinks(vivos);
-    setRecords(porClave);
-    setGroups(linkedRowsFor(vivos, lado, new Set(porClave.keys())));
+    setLinks(read);
+    setGroups(grouped);
+    setRecords(readRecords);
     setIsLoading(false);
   }, [type, id]);
 

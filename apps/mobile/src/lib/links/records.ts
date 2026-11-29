@@ -201,11 +201,29 @@ export async function readLinkRecords(): Promise<LinkRecord[]> {
  * El selector conserva `readLinkRecords`: tiene que ofrecer todo lo que existe,
  * y solo corre mientras la hoja esta abierta.
  */
+/**
+ * Lo que la lectura acotada devuelve: los registros que se pueden pintar y los
+ * documentos de las puntas que son notas.
+ *
+ * El documento va en su propio mapa y no en `LinkRecord` por dos razones. Una, un
+ * registro es lo que se dibuja y un documento entero no se dibuja. Y dos, el
+ * documento se guarda aunque el registro no exista —una nota sin titulo no es un
+ * chip con nombre—: la regla de "mientras el texto lo mencione, el par es suyo"
+ * no puede depender de que la nota tenga titulo, o un titulo vacio dejaria
+ * desenlazar un par que el documento reclama.
+ */
+export interface LinkEndReads {
+  records: Map<string, LinkRecord>;
+  /** El documento de cada punta que es una nota, por la clave de la punta. */
+  documents: Map<string, string>;
+}
+
 export async function readLinkRecordsFor(
   ends: readonly { type: LinkType; id: string }[],
-): Promise<Map<string, LinkRecord>> {
+): Promise<LinkEndReads> {
   const store = await getLocalStoreReady();
-  const out = new Map<string, LinkRecord>();
+  const records = new Map<string, LinkRecord>();
+  const documents = new Map<string, string>();
   // Las vistas y no solo las encontradas: dos vinculos a la misma punta que ya
   // no esta se leerian dos veces si solo se saltara lo que si se encontro.
   const vistas = new Set<string>();
@@ -221,11 +239,20 @@ export async function readLinkRecordsFor(
     const row = await cachedRow(store, end.type, end.id);
     if (row === null) continue;
 
-    const record = linkRecordOf(end.type, row.entityId, merged(row));
-    if (record !== null) out.set(key, record);
+    const payload = merged(row);
+
+    // Lo pendiente gana al guardado: el documento que la persona acaba de
+    // escribir es el que dice si el `@` esta o no.
+    if (end.type === 'note') {
+      const document = payload['document'];
+      if (typeof document === 'string') documents.set(key, document);
+    }
+
+    const record = linkRecordOf(end.type, row.entityId, payload);
+    if (record !== null) records.set(key, record);
   }
 
-  return out;
+  return { records, documents };
 }
 
 /**

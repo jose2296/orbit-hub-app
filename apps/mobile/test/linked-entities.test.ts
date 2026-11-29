@@ -5,9 +5,19 @@ import { describe, expect, it } from "vitest";
 
 import type { CachedEntity } from "../src/lib/offline/local-store";
 import { sinComentarios } from "./menus-test-helpers";
-import { canUnlink, chipActions, linkedRowsFor } from "../src/lib/links/panel";
+import {
+  canUnlink,
+  chipActions,
+  chipHint,
+  linkedRowsFor,
+  mentionedTargets,
+  endKey,
+  type LinkedRow,
+  type LinkEnd,
+} from "../src/lib/links/panel";
 import { linkFromRow } from "../src/lib/links/record";
 import { linkPickerRows } from "../src/lib/links/picker";
+import { CHIP_HINT_KEY } from "../src/lib/links/labels";
 import type { LinkRecord } from "../src/lib/links/records";
 
 /**
@@ -65,10 +75,12 @@ function cached(payload: Record<string, unknown>, over: Partial<CachedEntity> = 
   };
 }
 
-describe("linkedRowsFor", () => {
-  const disponible = (...ends: Array<[LinkType, string]>) =>
-    new Set(ends.map(([type, id]) => `${type}:${id.toLowerCase()}`));
+/** Las puntas que la cache tiene, en la forma en que las arma el panel. */
+function disponible(...ends: Array<[LinkType, string]>): Set<string> {
+  return new Set(ends.map(([type, id]) => `${type}:${id.toLowerCase()}`));
+}
 
+describe("linkedRowsFor", () => {
   it("devuelve el otro extremo desde las dos puntas del vinculo", () => {
     const enlace = fila({
       fromType: "note",
@@ -87,6 +99,7 @@ describe("linkedRowsFor", () => {
             origin: "manual",
             target: { type: "list", id: LISTA },
             available: true,
+            mentioned: false,
           },
         ],
       },
@@ -101,6 +114,7 @@ describe("linkedRowsFor", () => {
             origin: "manual",
             target: { type: "note", id: NOTA },
             available: true,
+            mentioned: false,
           },
         ],
       },
@@ -167,14 +181,27 @@ describe("linkedRowsFor", () => {
             origin: "manual",
             target: { type: "collection", id: COLECCION },
             available: false,
+            mentioned: false,
           },
         ],
       },
     ]);
   });
 
-  it("deja caer la fila con lapida: un vinculo desenlazado no se pinta", () => {
-    const borrado = fila({ deletedAt: "2026-01-02T00:00:00.000Z" });
+  it("lleva en la fila si el texto tambien menciona el par", () => {
+    const enlace = fila({});
+
+    const grupos = linkedRowsFor(
+      [enlace],
+      { type: "note", id: NOTA },
+      disponible(["list", LISTA]),
+      new Set([endKey({ type: "list", id: LISTA })]),
+    );
+
+    expect(grupos[0]?.rows[0]?.mentioned).toBe(true);
+  });
+
+  it("deja caer la fila con lapida: un vinculo desenlazado no se pinta", () => {    const borrado = fila({ deletedAt: "2026-01-02T00:00:00.000Z" });
 
     expect(
       linkedRowsFor([borrado], { type: "note", id: NOTA }, disponible(["list", LISTA])),
@@ -211,10 +238,70 @@ describe("linkedRowsFor", () => {
   });
 });
 
+const NOTA2 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+/** Un chip de mencion, con la forma que valida `mentionsOf`. */
+function mencion(type: string, id: string): string {
+  return `<p><mention text="x" indicator="@" type="${type}" id="${id}">x</mention></p>`;
+}
+
+/**
+ * Una fila del panel tal como la produce la lectura, no escrita a mano.
+ *
+ * `canUnlink` y `chipActions` leen `origin` y `mentioned`, y un objeto literal
+ * con las dos claves le serviria igual a una version que hubiera vuelto a tomar
+ * un origen suelto: hay que pasar por los mismos pasos que el panel —el
+ * documento, sus menciones, y de ahi la fila— para que una regla revertida se
+ * note. `document` es el texto de la nota que se esta mirando, o `null` cuando
+ * esa nota no esta en la cache.
+ */
+function filaDelPanel(origin: LinkOrigin, document: string | null): LinkedRow {
+  const lado: LinkEnd = { type: "note", id: NOTA };
+  const enlace = fila({ origin });
+  const mencionados =
+    document === null
+      ? new Set<string>()
+      : mentionedTargets([enlace], lado, new Map([[endKey(lado), document]]));
+
+  const row = linkedRowsFor(
+    [enlace],
+    lado,
+    disponible(["note", NOTA], ["list", LISTA]),
+    mencionados,
+  )[0]?.rows[0];
+
+  if (row === undefined) throw new Error("el fixture tenia que producir una fila del panel");
+  return row;
+}
+
+const SIN_MENCION = "<p>Solo texto, sin chips</p>";
+
 describe("canUnlink", () => {
   it("solo un vinculo manual se puede desenlazar desde el panel", () => {
-    expect(canUnlink("manual")).toBe(true);
-    expect(canUnlink("mention")).toBe(false);
+    expect(canUnlink(filaDelPanel("manual", SIN_MENCION))).toBe(true);
+    expect(canUnlink(filaDelPanel("mention", SIN_MENCION))).toBe(false);
+  });
+
+  it("tampoco se desenlaza un manual cuyo par esta escrito en el documento", () => {
+    // El caso que se rompia: la nota enlaza la lista a mano y ademas la menciona
+    // con un `@`. Desenlazar desde el panel apagaba el vinculo —la lapida del
+    // manual gana en la reconciliacion— pero el chip seguia en el texto, asi que
+    // el panel y la nota decian cosas distintas del mismo par.
+    //
+    // Las dos mitades cuentan: sin la de `false`, revertir la regla a "solo
+    // manual" no se nota; sin la de `true`, una regla que nunca desenlaza pasa.
+    expect(canUnlink(filaDelPanel("manual", mencion("list", LISTA)))).toBe(false);
+    expect(canUnlink(filaDelPanel("manual", SIN_MENCION))).toBe(true);
+  });
+
+  it("vuelve a permitirlo cuando el `@` desaparece del documento", () => {
+    // El mismo par, el mismo origen y la misma cache: lo unico que cambia es el
+    // texto. Si la fila se armara a mano con `{ mentioned }`, esto no probaria
+    // que la regla sigue al documento.
+    expect(canUnlink(filaDelPanel("manual", mencion("list", LISTA)))).toBe(false);
+    expect(canUnlink(filaDelPanel("manual", SIN_MENCION))).toBe(true);
+    // Y una nota que no esta en la cache no reclama nada: falla cerrado.
+    expect(canUnlink(filaDelPanel("manual", null))).toBe(true);
   });
 });
 
@@ -223,10 +310,61 @@ describe("chipActions", () => {
     // La pulsacion larga no existe para quien usa un lector de pantalla: sin una
     // accion en el arbol, ese chip no se puede desenlazar de ninguna manera. La
     // accion se ofrece exactamente donde `canUnlink` dice que se puede.
-    expect(chipActions("manual", "Desenlazar")).toEqual([
+    expect(chipActions(filaDelPanel("manual", SIN_MENCION), "Desenlazar")).toEqual([
       { name: "unlink", label: "Desenlazar" },
     ]);
-    expect(chipActions("mention", "Desenlazar")).toEqual([]);
+    expect(chipActions(filaDelPanel("mention", SIN_MENCION), "Desenlazar")).toEqual([]);
+  });
+
+  it("no ofrece desenlazar un manual que el texto tambien menciona", () => {
+    // Sin esto, el lector de pantalla tenia una puerta que el gesto ya no abre:
+    // la accion borraba un vinculo que el panel dice que es del texto. Y la otra
+    // mitad fija que la accion existe donde tiene que existir: una version que
+    // devolviera siempre `[]` pasaria solo la mitad.
+    expect(chipActions(filaDelPanel("manual", mencion("list", LISTA)), "Desenlazar")).toEqual([]);
+    expect(chipActions(filaDelPanel("manual", SIN_MENCION), "Desenlazar")).toEqual([
+      { name: "unlink", label: "Desenlazar" },
+    ]);
+  });
+});
+
+describe("chipHint", () => {
+  it("el manual mencionado usa su propio aviso y no el de la mencion", () => {
+    expect(chipHint({ origin: "manual", mentioned: true }, true)).toBe("mentioned");
+    expect(chipHint({ origin: "manual", mentioned: true }, false)).toBe("mentioned");
+    expect(CHIP_HINT_KEY.mentioned).toBe("links.alsoMentioned");
+    expect(CHIP_HINT_KEY.mentioned).not.toBe(CHIP_HINT_KEY.mention);
+  });
+
+  it("mantiene los avisos que ya habia", () => {
+    expect(chipHint({ origin: "mention", mentioned: true }, true)).toBe("mention");
+    expect(chipHint({ origin: "manual", mentioned: false }, true)).toBe("open");
+    expect(chipHint({ origin: "manual", mentioned: false }, false)).toBe("unlink");
+  });
+});
+
+describe("mentionedTargets", () => {
+  it("marca el destino que el documento de la nota menciona", () => {
+    const documentos = new Map([[endKey({ type: "note", id: NOTA }), mencion("list", LISTA)]]);
+
+    expect(mentionedTargets([fila({})], { type: "note", id: NOTA }, documentos)).toEqual(
+      new Set([endKey({ type: "list", id: LISTA })]),
+    );
+  });
+
+  it("marca el par cuando lo menciona la otra nota y no la que se mira", () => {
+    const enlace = fila({ fromType: "note", fromId: NOTA, toType: "note", toId: NOTA2 });
+    const documentos = new Map([[endKey({ type: "note", id: NOTA2 }), mencion("note", NOTA)]]);
+
+    expect(mentionedTargets([enlace], { type: "note", id: NOTA }, documentos)).toEqual(
+      new Set([endKey({ type: "note", id: NOTA2 })]),
+    );
+  });
+
+  it("no marca nada cuando el documento no esta en la cache", () => {
+    // Leer un documento que no se tiene no puede inventar una mencion: sin nota
+    // en la cache, el vínculo se comporta como antes.
+    expect(mentionedTargets([fila({})], { type: "note", id: NOTA }, new Map())).toEqual(new Set());
   });
 });
 
@@ -403,8 +541,15 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
     expect(leer("lib/links/actions.ts")).toContain("canUnlink(");
   });
 
-  it("la seccion marca lo que viene de una mencion", () => {
-    expect(leer("components/links/linked-entities-section.tsx")).toContain("links.fromMention");
+  it("la seccion distingue una mencion de un manual que el texto tambien escribe", () => {
+    // El aviso del par mencionado tiene su propia clave: reusar la de la
+    // mencion le contaria a la persona que el enlace "viene de una mención"
+    // cuando lo creo a mano. La seccion lo resuelve con `chipHint`, y el mapa
+    // de claves vive en `labels.ts` con el resto de las etiquetas del panel.
+    const seccion = leer("components/links/linked-entities-section.tsx");
+    expect(seccion).toContain("chipHint(");
+    expect(seccion).toContain("CHIP_HINT_KEY[");
+    expect(leer("lib/links/labels.ts")).toContain("links.alsoMentioned");
   });
 
   it("el chip cablea la accion de desenlazar en el arbol de accesibilidad", () => {

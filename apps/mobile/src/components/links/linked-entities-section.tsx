@@ -11,10 +11,11 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AppText } from "@/components/ui/text";
 import { useLinks } from "@/hooks/use-links";
 import { useTranslation } from "@/lib/i18n";
-import { LINK_TYPE_KEY } from "@/lib/links/labels";
+import { CHIP_HINT_KEY, LINK_TYPE_KEY } from "@/lib/links/labels";
 import {
   canUnlink,
   chipActions,
+  chipHint,
   endKey,
   type LinkedRow,
   type LinkEnd,
@@ -39,10 +40,13 @@ import { LinkPickerSheet } from "./link-picker-sheet";
  * 2. **Un vinculo a algo que no esta en la cache se pinta apagado y sigue
  *    estando.** Puede ser que el otro extremo todavia no haya llegado o que ya
  *    no exista; esconderlo convierte "espera" en "perdi el vinculo".
- * 3. **Lo que viene de una mencion no se desenlaza.** Su fuente es el texto de
- *    la nota; borrar la fila aca la resucita en el proximo guardado. El chip lo
- *    dice, y el camino es quitar el `@` del documento. La regla vive en
- *    `canUnlink`, y `unlinkLink` la vuelve a comprobar antes de escribir.
+ * 3. **Lo que el texto reclama no se desenlaza.** Un vinculo de mencion tiene su
+ *    fuente en el documento, y uno manual cuyo par tambien esta escrito ahi es el
+ *    mismo par: borrar cualquiera de los dos desde aca deja la nota citando algo
+ *    que el panel dice que no existe, y el proximo guardado lo resucita. El chip
+ *    lo dice —con la clave de cada caso— y el camino es quitar el `@` del
+ *    documento. La regla vive en `canUnlink`, y `unlinkLink` la vuelve a
+ *    comprobar antes de escribir.
  *
  * ------------------------------------------------------------------
  * LA VARIANTE PLEGADA, Y POR QUE EXISTE
@@ -124,7 +128,7 @@ export function LinkedEntitiesSection({
         {grupo.rows.map((fila) => {
           const record = records.get(endKey(fila.target)) ?? null;
           const name = record?.name ?? null;
-          const desenlazable = canUnlink(fila.origin);
+          const desenlazable = canUnlink(fila);
 
           return (
             <LinkChip
@@ -327,9 +331,10 @@ const CHIP_DIM_OPACITY = 0.55;
 /**
  * Un chip: el icono o emoji del destino, su nombre de ahora, y de donde viene.
  *
- * Mantener pulsado solo hace algo cuando el vinculo es manual; en uno que viene
- * de una mencion el gesto no abre nada, porque no hay nada que abrir. La marca
- * del `@` esta para que se sepa sin intentarlo.
+ * Mantener pulsado solo hace algo cuando el vinculo se puede desenlazar; en uno
+ * de mencion, y en uno manual que el texto tambien escribe, el gesto no abre
+ * nada, porque el par se quita del documento. La marca del `@` esta para que se
+ * sepa sin intentarlo.
  *
  * Un chip "no disponible" **no esta deshabilitado**: no navega —no hay a donde—
  * pero se puede mantener pulsado para quitar el vinculo, y un control que se
@@ -353,39 +358,37 @@ function LinkChip({
   const theme = useTheme();
   const t = useTranslation();
   const disponible = row.available && name !== null;
-  const deMencion = row.origin === "mention";
-  const etiqueta = `${t(LINK_TYPE_KEY[row.target.type])}: ${name ?? t("mention.unavailable")}`;
-
   /*
-    El aviso dice lo que hace **el toque**, que es lo que se acaba de anunciar:
-    navegar cuando se puede, y nada cuando el otro extremo no esta. "Desenlazar"
-    es la pulsacion larga, y prometerla en el toque era anunciar una accion que
-    no ocurre. Un chip de mencion no tiene ninguna de las dos: su vinculo se
-    quita del texto de la nota.
+    Lo que el chip puede decir sale de `chipHint`, que es la misma decision pura
+    que el panel usa para ofrecer el desenlazar. El mensaje dice lo que hace
+    **el toque**, que es lo que se acaba de anunciar —navegar o nada—, y el par
+    mencionado tiene su propio aviso: la fila es manual, la persona la creo a
+    mano, y decirle que "viene de una mención" seria contarle otra cosa de la que
+    hizo. Un chip reclamado por el texto no navega ni se desenlaza desde aca: su
+    vinculo se quita del documento, quitando el `@` de la nota.
   */
-  const aviso = deMencion
-    ? t("links.fromMention")
-    : disponible
-      ? t("links.openHint")
-      : onUnlink !== undefined
-        ? t("links.unlinkHint")
-        : undefined;
+  const aviso = chipHint(row, disponible);
+  const textoAviso = aviso === null ? undefined : t(CHIP_HINT_KEY[aviso]);
+  const desdeElTexto = aviso === "mention" || aviso === "mentioned";
+  const etiqueta = `${t(LINK_TYPE_KEY[row.target.type])}: ${name ?? t("mention.unavailable")}`;
 
   /*
     Y ademas del gesto, una **accion en el arbol**: la pulsacion larga no existe
     para quien usa un lector de pantalla, y sin esto ese chip no se puede
     desenlazar de ninguna manera. Sale de `chipActions`, que la ofrece donde
-    `canUnlink` dice que se puede, asi que el limite del vinculo de mencion vale
+    `canUnlink` dice que se puede, asi que el limite del vinculo mencionado vale
     por las dos puertas.
   */
-  const acciones = chipActions(row.origin, t("links.unlink"));
+  const acciones = chipActions(row, t("links.unlink"));
 
   return (
     <Pressable
       testID={`link-chip-${row.target.type}-${row.target.id}`}
       accessibilityRole="button"
-      accessibilityLabel={deMencion ? `${etiqueta}. ${t("links.fromMention")}` : etiqueta}
-      accessibilityHint={aviso}
+      accessibilityLabel={
+        desdeElTexto && textoAviso !== undefined ? `${etiqueta}. ${textoAviso}` : etiqueta
+      }
+      accessibilityHint={textoAviso}
       accessibilityActions={acciones}
       onAccessibilityAction={(event: AccessibilityActionEvent) => {
         if (event.nativeEvent.actionName === "unlink") onUnlink?.();
@@ -421,7 +424,7 @@ function LinkChip({
       >
         {name ?? t("mention.unavailable")}
       </AppText>
-      {deMencion ? (
+      {desdeElTexto ? (
         <Ionicons name="at" size={12} color={theme.colors.textSubtle} />
       ) : null}
     </Pressable>
