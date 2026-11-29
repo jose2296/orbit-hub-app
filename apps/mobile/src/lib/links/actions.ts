@@ -141,18 +141,21 @@ export async function unlinkLink(linkId: string): Promise<boolean> {
   const now = new Date().toISOString();
 
   /*
-    Si el alta todavia esta en el outbox, se **retira** la operacion y no se
-    encola ninguna baja.
+    Si el alta todavia esta en el outbox, se **retira** primero.
 
-    Un `delete` sobre una fila cuyo `create` no salio se pliega en ese `create`
-    (`foldIntoCreate`), y el servidor recibe la lapida de algo que nunca tuvo:
-    contesta `rejected`, y la cola queda con una operacion fallida y un intento
-    gastado por cada vinculo creado y deshecho sin sincronizar. La
-    reconciliacion de menciones ya resolvio su mitad de esto retirando por id
-    (`reconcileLinks` devuelve `cancel`); esta es la misma decision.
+    Un `delete` sobre una fila cuyo `create` sigue en la cola se pliega en ese
+    `create` (`foldIntoCreate`), y el servidor recibiria la lapida de algo que
+    nunca tuvo. La reconciliacion de menciones ya resolvio su mitad de esto
+    retirando por id (`reconcileLinks` devuelve `cancel`); esta es la misma
+    decision. Sin retirarla, ademas, la baja pisada perderia el intento del alta.
 
-    La fila local se apaga igual, que es lo que hace desaparecer el chip: el
-    servidor no la conoce, pero la cache de este dispositivo si.
+    Pero retirar no alcanza, y **la baja se encola siempre**. El `create` pudo
+    estar ya **en vuelo** --salio de la cola y todavia no volvio-- y entonces el
+    servidor la aplica y la fila existe viva. Una baja que no se mandara dejaria
+    esa fila en el servidor, y el pull siguiente traeria el vinculo vivo encima
+    de la lapida local: lo que la persona quito volveria solo. Con el delete
+    idempotente del otro lado, mandarlo es seguro en los dos casos: no-op si el
+    alta nunca llego, lapida si llego.
   */
   const pendiente = (await store.listPendingFor('link', 'create')).find(
     (operation) => operation.entityId === linkId,
@@ -170,10 +173,7 @@ export async function unlinkLink(linkId: string): Promise<boolean> {
     },
   ]);
 
-  if (pendiente) {
-    await store.remove(pendiente.operationId);
-    return true;
-  }
+  if (pendiente) await store.remove(pendiente.operationId);
 
   await enqueueOperation({
     kind: 'delete',

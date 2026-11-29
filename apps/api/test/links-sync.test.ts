@@ -829,6 +829,64 @@ describe('el permiso del vinculo', () => {
     expect(fila?.deletedAt).toBeTruthy();
   });
 
+  it('borrar un vinculo que nunca existio responde applied y no rejected', async () => {
+    /*
+      El caso que cierra el defecto del cliente: crear y desenlazar mientras el
+      `create` esta **en vuelo**. El dispositivo retira su alta y manda la baja
+      igual; el servidor aplico la alta y la baja encuentra la fila y la
+      tumba. Pero si el alta nunca llego, la baja encuentra el hueco, y un
+      `rejected` ahi deja la cola con una operacion fallida y un intento gastado
+      por cada vinculo creado y deshecho.
+
+      Un delete es una declaracion de intencion --"esto no tiene que estar"-- y
+      no una precondicion: que la fila no este ya cumple la intencion.
+    */
+    const { noteId, itemId, duenio } = await notaYTarea();
+    const punta = {
+      fromType: 'note' as const,
+      fromId: noteId,
+      toType: 'list_item' as const,
+      toId: itemId,
+    };
+
+    const borrado = await push(duenio, [
+      operation({ entity: 'link', kind: 'delete', entityId: idDePar(punta), baseVersion: 0 }),
+    ]);
+
+    const [result] = borrado.body.data.results as Resultado[];
+    expect(result?.status).toBe('applied');
+    expect(result?.error).toBeNull();
+    expect(await filasDelPar(punta)).toHaveLength(0);
+  });
+
+  it('un viewer no puede borrar un vinculo del espacio', async () => {
+    // La idempotencia no abre la puerta: con la fila delante, el permiso se
+    // sigue comprobando, y un viewer no escribe en el espacio ni para tapar un
+    // vinculo que ya existe.
+    const { noteId, itemId, actor, duenio } = await notaYTarea({ rol: 'viewer' });
+    const enlace = await enlazarAplicado(duenio, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+
+    const intento = await push(actor, [
+      operation({ entity: 'link', kind: 'delete', entityId: enlace.id, baseVersion: enlace.version }),
+    ]);
+
+    const [result] = intento.body.data.results as Resultado[];
+    expect(result?.status).toBe('rejected');
+    expect(result?.error).toMatch(/edit access/i);
+    const [fila] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(fila?.deletedAt).toBeNull();
+  });
+
   it('un miembro del espacio no puede borrar el vinculo personal de otra persona', async () => {
     // La otra mitad de la regla, y la que importa: un miembro cualquiera del
     // espacio conoce el id del vinculo porque lo vio en su pull, y el vinculo

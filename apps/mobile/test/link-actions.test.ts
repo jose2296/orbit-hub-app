@@ -11,11 +11,11 @@ import { linkIdFor, pairKeyOf } from '@orbit-hub/contracts';
  * 1. Enlazar escribe la cache y **un** `create`, nunca tambien el `update` que
  *    encola `localUpdate`.
  * 2. Desenlazar un vinculo cuyo `create` todavia no salio **retira la
- *    operacion** en vez de encolar un `delete`. El plegador del outbox convierte
- *    el borrado en la baja de una fila que el servidor nunca tuvo, y el servidor
- *    la rechaza: la cola queda con una operacion fallida por cada vinculo
- *    creado y deshecho antes de sincronizar. Es el mismo final que la
- *    reconciliacion de menciones ya resuelve retirando la operacion.
+ *    operacion y encola la baja igual**. El plegador del outbox convertiria el
+ *    borrado en la baja de una fila que el servidor nunca tuvo, asi que el
+ *    `create` se retira antes; pero la operacion ya pudo salir, y entonces la
+ *    fila existe del lado del servidor. El `delete` es idempotente alla, asi que
+ *    se manda siempre: es un no-op si el alta nunca llego y una lapida si llego.
  */
 
 const NOTA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -228,18 +228,30 @@ describe('linkEntities', () => {
 });
 
 describe('unlinkLink', () => {
-  it('retira el create que todavia no salio y no encola ninguna baja', async () => {
+  it('retira el create que todavia no salio y encola la baja igual', async () => {
     // El caso que rompia: crear y deshacer sin sincronizar en el medio. El
     // `delete` se plegaba en el `create` y el servidor recibia la lapida de una
-    // fila que nunca tuvo, que contesta `rejected` y quema intentos.
+    // fila que nunca tuvo, que contestaba `rejected` y quemaba intentos. Se
+    // retira el alta, si; pero el alta pudo estar **en vuelo**, y entonces el
+    // servidor la aplica y la fila existe: sin la baja, el pull siguiente trae
+    // el vinculo vivo y lo que la persona quito vuelve. Con la baja idempotente
+    // del otro lado, mandarla siempre es seguro.
     const id = (await linkEntities({ type: 'note', id: NOTA }, { type: 'list', id: LISTA })) as string;
 
     const desenlazado = await unlinkLink(id);
 
     expect(desenlazado).toBe(true);
     expect(creates()).toEqual([]);
-    expect(deletes()).toEqual([]);
     expect(falsoRemove).toHaveBeenCalledWith('op-1');
+    expect(deletes()).toEqual([
+      expect.objectContaining({
+        kind: 'delete',
+        entity: 'link',
+        entityId: id,
+        baseVersion: 0,
+        payload: null,
+      }),
+    ]);
     // Y la fila local se apaga, que es lo que hace desaparecer el chip.
     expect(filas.find((fila) => fila.entityId === id)?.deletedAt).not.toBeNull();
   });
