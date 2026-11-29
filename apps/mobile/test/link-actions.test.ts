@@ -260,6 +260,26 @@ describe('unlinkLink', () => {
 });
 
 describe('readLinkRecordsFor', () => {
+  it('encuentra la punta aunque el id guardado y el nombrado difieran en mayusculas', async () => {
+    // Un id es el mismo escrito con mayusculas: el contrato ordena el par asi y
+    // Postgres guarda el uuid en minusculas. La lectura exacta del store falla y
+    // sin la busqueda sin mayusculas la punta se pintaria "no disponible" donde
+    // la lectura de los siete tipos la encontraba.
+    filas.push({
+      entity: 'note',
+      entityId: NOTA,
+      version: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      payload: JSON.stringify({ id: NOTA, title: 'Nota de viaje', workspaceId: null }),
+      pending: null,
+    });
+
+    const leidos = await readLinkRecordsFor([{ type: 'note', id: NOTA.toUpperCase() }]);
+
+    expect([...leidos.values()].map((record) => record.name)).toEqual(['Nota de viaje']);
+  });
+
   it('lee solo las puntas que los vinculos nombran, y salta las que no estan', async () => {
     // La lectura acotada del panel: una nota viva y una coleccion borrada. La
     // coleccion no entra, la nota si, y ninguna de las dos arrastra los otros

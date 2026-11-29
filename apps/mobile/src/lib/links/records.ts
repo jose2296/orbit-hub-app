@@ -5,6 +5,8 @@ import { hostDe } from '@/lib/bookmarks/title';
 import { getLocalStoreReady } from '@/lib/offline';
 import type { CachedEntity } from '@/lib/offline';
 import { routeForList } from '@/lib/lists/route';
+
+import { endKey } from './panel';
 /**
  * Lo que el panel sabe de cada cosa a la que puede apuntar un vinculo.
  *
@@ -209,16 +211,43 @@ export async function readLinkRecordsFor(
   const vistas = new Set<string>();
 
   for (const end of ends) {
-    const key = `${end.type}:${end.id.toLowerCase()}`;
+    // La clave sale de `endKey` y no de una copia de su forma: un cambio en como
+    // se compara una punta tiene que llegar a la vez a los grupos y al mapa de
+    // nombres, o un chip se pinta "no disponible" con el nombre ya leido.
+    const key = endKey(end);
     if (vistas.has(key)) continue;
     vistas.add(key);
 
-    const row = await store.getCached(end.type, end.id);
-    if (row === null || row.deletedAt !== null) continue;
+    const row = await cachedRow(store, end.type, end.id);
+    if (row === null) continue;
 
     const record = linkRecordOf(end.type, row.entityId, merged(row));
     if (record !== null) out.set(key, record);
   }
 
   return out;
+}
+
+/**
+ * La fila de una punta, buscando el id sin mayusculas.
+ *
+ * `getCached` compara el texto tal cual, y dos ids que solo difieren en
+ * mayusculas son el mismo elemento —lo dice el contrato, que normaliza el par, y
+ * lo hace Postgres, que guarda el uuid en minusculas—. Primero el exacto, que es
+ * el camino de todos los dias; solo si no esta se recorre el tipo, que es el caso
+ * raro y no el de cada aviso.
+ */
+async function cachedRow(
+  store: Awaited<ReturnType<typeof getLocalStoreReady>>,
+  type: LinkType,
+  id: string,
+): Promise<CachedEntity | null> {
+  const exacta = await store.getCached(type, id);
+  if (exacta !== null) return exacta.deletedAt === null ? exacta : null;
+
+  const buscado = id.toLowerCase();
+  const filas = await store.listCached(type, { includeDeleted: true });
+  const encontrada = filas.find((row) => row.entityId.toLowerCase() === buscado);
+
+  return encontrada !== undefined && encontrada.deletedAt === null ? encontrada : null;
 }

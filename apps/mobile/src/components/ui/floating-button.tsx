@@ -63,6 +63,17 @@ const FAB_SIZE_WIDE = 52;
 const FAB_SIZE = 58;
 
 /**
+ * Lo que el boton ocupa desde el borde derecho: su margen mas su ancho.
+ *
+ * Lo pide una fila que **comparte el borde inferior** con el `+` y tiene que
+ * dejarle sitio —el titulo y el chevron de una seccion plegada en un tablero o en
+ * una lista de cine—. Escrito en la pantalla serian las dos mitades de una
+ * decision que este archivo ya toma, y la que se quedaria corta el dia que el
+ * boton cambie de tamano sin fallar nada.
+ */
+export const FLOATING_BUTTON_CLEARANCE = FAB_RIGHT + FAB_SIZE;
+
+/**
  * The gap between two floating buttons in the same corner, **and it is a constant
  * and not a prop because the inset below is written from it.**
  *

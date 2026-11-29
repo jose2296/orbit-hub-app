@@ -21,6 +21,7 @@ import {
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { MediaActionsSheet } from "@/components/lists/media-actions-sheet";
+import { FLOATING_BUTTON_CLEARANCE } from "@/components/ui/floating-button";
 import { Screen } from "@/components/ui/screen";
 import { useDashboard } from "@/hooks/use-dashboard";
 import { useLists } from "@/hooks/use-lists";
@@ -381,7 +382,21 @@ export function MediaListScreen({
         extremo: esta pantalla no es `list/[listId].tsx`, que es la que monta el
         panel de una lista de tareas.
       */}
-      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+      <View
+        style={{
+          /*
+            Sin `paddingHorizontal`: el `Screen` ya lo pone. El de abajo tampoco
+            se toca, porque esta pantalla no es `edgeToEdge` y su pie ya deja el
+            hueco de la barra de gestos.
+          */
+          /*
+            Por la derecha, lo que ocupa el `+` con su margen: el carrusel y el
+            grid le dejan la esquina, pero esta fila comparte el borde inferior
+            con el boton y el chevron acababa debajo.
+          */
+          paddingRight: FLOATING_BUTTON_CLEARANCE + theme.spacing.xs,
+        }}
+      >
         <LinkedEntitiesSection entity={{ type: "list", id: listId }} collapsible />
       </View>
 

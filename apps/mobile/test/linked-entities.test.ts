@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { CachedEntity } from "../src/lib/offline/local-store";
+import { sinComentarios } from "./menus-test-helpers";
 import { canUnlink, linkedRowsFor } from "../src/lib/links/panel";
 import { linkFromRow } from "../src/lib/links/record";
 import { linkPickerRows } from "../src/lib/links/picker";
@@ -346,14 +347,39 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
     "components/media/media-list-screen.tsx",
   ];
 
+  /**
+   * El montaje de la seccion en un fuente, **sin comentarios**, o `null`.
+   *
+   * Dos cosas que un `includes` no distingue: un montaje comentado no es un
+   * montaje —el archivo puede explicar en prosa que ahi vivia la seccion— y el
+   * `import` tampoco. Se corta el elemento desde su etiqueta hasta el `/>` para
+   * poder preguntarle por sus props.
+   */
+  function montaje(ruta: string): string | null {
+    const limpio = sinComentarios(leer(ruta));
+    const desde = limpio.search(/<LinkedEntitiesSection\b/);
+    if (desde < 0) return null;
+    const hasta = limpio.indexOf("/>", desde);
+    return hasta < 0 ? null : limpio.slice(desde, hasta + 2);
+  }
+
   it("todas las superficies montan la seccion, no solo la importan", () => {
-    // El `import` solo no es un montaje: un archivo puede importar la seccion y
-    // no dibujarla (o dibujarla comentada), y el test pasaria en verde mientras
-    // el panel no existe en la pantalla.
-    // Con `\s+` y no un espacio: el montaje se parte en varias lineas cuando la
-    // entidad tiene props, y eso no lo hace menos montaje.
-    const monta = (ruta: string) => /<LinkedEntitiesSection\s+entity=/.test(leer(ruta));
-    const faltan = pantallas.filter((ruta) => !monta(ruta));
+    const faltan = pantallas.filter((ruta) => !(montaje(ruta) ?? "").includes("entity="));
+
+    expect(faltan).toEqual([]);
+  });
+
+  it("la nota, el tablero y la lista de cine la despliegan plegada", () => {
+    // Son las tres pantallas que no scrollean: un panel abierto les quita el
+    // sitio. Si alguien quita el `collapsible`, el panel vuelve a ser un pie
+    // permanente y nada falla; esto lo hace fallar.
+    const plegadas = [
+      "app/(app)/note/[noteId].tsx",
+      "app/(app)/board/[listId].tsx",
+      "components/media/media-list-screen.tsx",
+    ];
+
+    const faltan = plegadas.filter((ruta) => !(montaje(ruta) ?? "").includes("collapsible"));
 
     expect(faltan).toEqual([]);
   });

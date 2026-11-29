@@ -162,10 +162,21 @@ export function LinkedEntitiesSection({
         }}
       >
         {collapsible ? (
+          /*
+            Plegada, el control es un **boton de divulgacion y no un encabezado**.
+
+            El `accessibilityRole="header"` que lleva el titulo en la variante
+            abierta aqui no se anuncia: React Native aplana los hijos de un
+            `Pressable` en el nombre del boton, asi que un encabezado dentro de un
+            boton es un rol que nadie oye. Lo que si se oye es el nombre —cuantos
+            vinculos hay— y `accessibilityState.expanded`, que dice si esta
+            abierto. El encabezado de verdad se queda donde si es un titulo de
+            seccion: en la variante sin plegar.
+          */
           <Pressable
             testID={`links-toggle-${entity.type}`}
             accessibilityRole="button"
-            accessibilityLabel={titulo}
+            accessibilityLabel={t("links.titleA11y", { count: total })}
             accessibilityState={{ expanded: abierto }}
             onPress={() => setAbierto((valor) => !valor)}
             hitSlop={8}
@@ -176,9 +187,7 @@ export function LinkedEntitiesSection({
               gap: theme.spacing.xs,
             }}
           >
-            <AppText variant="bodyStrong" accessibilityRole="header">
-              {titulo}
-            </AppText>
+            <AppText variant="bodyStrong">{titulo}</AppText>
             <Ionicons
               name={abierto ? "chevron-up" : "chevron-down"}
               size={theme.iconSize.callout}
@@ -187,6 +196,7 @@ export function LinkedEntitiesSection({
           </Pressable>
         ) : (
           <>
+            {/* Sin plegar si es un titulo de seccion, y se anuncia como tal. */}
             <AppText variant="bodyStrong" accessibilityRole="header">
               {t("links.title")}
             </AppText>
