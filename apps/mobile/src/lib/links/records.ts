@@ -181,3 +181,44 @@ export async function readLinkRecords(): Promise<LinkRecord[]> {
 
   return out;
 }
+
+/**
+ * Los nombres y las rutas de las puntas que un panel necesita, y solo esas.
+ *
+ * ------------------------------------------------------------------
+ * POR QUE ES OTRA LECTURA Y NO `readLinkRecords`
+ * ------------------------------------------------------------------
+ *
+ * `readLinkRecords` recorre y parsea los siete tipos. El panel la llamaba en
+ * cada aviso del store, y `notify()` dispara con cada escritura de la cache y
+ * cada operacion encolada: un autoguardado de una nota son varias pasadas
+ * completas por toda la app para pintar, como mucho, tres chips. Aqui se leen
+ * los ids que las filas de `link` ya nombran, uno por punta y por su tipo, que
+ * es una lectura acotada a lo que se va a dibujar.
+ *
+ * El selector conserva `readLinkRecords`: tiene que ofrecer todo lo que existe,
+ * y solo corre mientras la hoja esta abierta.
+ */
+export async function readLinkRecordsFor(
+  ends: readonly { type: LinkType; id: string }[],
+): Promise<Map<string, LinkRecord>> {
+  const store = await getLocalStoreReady();
+  const out = new Map<string, LinkRecord>();
+  // Las vistas y no solo las encontradas: dos vinculos a la misma punta que ya
+  // no esta se leerian dos veces si solo se saltara lo que si se encontro.
+  const vistas = new Set<string>();
+
+  for (const end of ends) {
+    const key = `${end.type}:${end.id.toLowerCase()}`;
+    if (vistas.has(key)) continue;
+    vistas.add(key);
+
+    const row = await store.getCached(end.type, end.id);
+    if (row === null || row.deletedAt !== null) continue;
+
+    const record = linkRecordOf(end.type, row.entityId, merged(row));
+    if (record !== null) out.set(key, record);
+  }
+
+  return out;
+}

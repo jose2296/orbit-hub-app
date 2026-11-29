@@ -526,9 +526,16 @@ export default function NoteScreen() {
         lados y deja enlazar a mano. Un vinculo que viene de una mencion no se
         desenlaza aqui — el chip sigue escrito y el proximo guardado lo
         resucitaria — y la seccion lo dice y manda a borrar el `@`.
+
+        **Plegado, y no abierto.** Este editor es `flex: 1` con su propio scroll
+        y `NoteEditor` no tiene un hueco al final del documento donde meter
+        contenido: la seccion es hermana suya, asi que abierta seria un pie
+        permanente que le quita alto al texto —tambien con el teclado en
+        pantalla— y que no se puede apartar scrolleando, porque no esta dentro
+        de nada que scrollee. En una linea descansa y sigue ahi: "Vinculos · N".
       */}
       <View style={{ paddingHorizontal: theme.spacing.lg }}>
-        <LinkedEntitiesSection entity={{ type: "note", id: note.id }} />
+        <LinkedEntitiesSection entity={{ type: "note", id: note.id }} collapsible />
       </View>
       <EntityMenuSheet
         ctx={menuNota.ctx}

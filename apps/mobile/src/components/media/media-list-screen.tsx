@@ -19,6 +19,7 @@ import {
   type VerticalMediaItem,
 } from "@/components/media/vertical-media-carousel";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { MediaActionsSheet } from "@/components/lists/media-actions-sheet";
 import { Screen } from "@/components/ui/screen";
 import { useDashboard } from "@/hooks/use-dashboard";
@@ -369,6 +370,20 @@ export function MediaListScreen({
           />
         )
       )}
+
+      {/*
+        Lo enlazado con la lista de cine, y **plegado**: la pantalla es un
+        carrusel del alto de la ventana (`scroll={false}`), asi que el panel no
+        puede ser contenido que se desplaza. Descansa en una linea y se abre al
+        tocarla sobre su propio scroll.
+
+        Sin esto, un vinculo a una lista de peliculas solo se veia desde el otro
+        extremo: esta pantalla no es `list/[listId].tsx`, que es la que monta el
+        panel de una lista de tareas.
+      */}
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <LinkedEntitiesSection entity={{ type: "list", id: listId }} collapsible />
+      </View>
 
       <MediaActionsSheet
         item={menuFor}

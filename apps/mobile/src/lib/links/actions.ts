@@ -122,6 +122,25 @@ export async function unlinkLink(linkId: string): Promise<boolean> {
   if (link === null || !canUnlink(link.origin)) return false;
 
   const now = new Date().toISOString();
+
+  /*
+    Si el alta todavia esta en el outbox, se **retira** la operacion y no se
+    encola ninguna baja.
+
+    Un `delete` sobre una fila cuyo `create` no salio se pliega en ese `create`
+    (`foldIntoCreate`), y el servidor recibe la lapida de algo que nunca tuvo:
+    contesta `rejected`, y la cola queda con una operacion fallida y un intento
+    gastado por cada vinculo creado y deshecho sin sincronizar. La
+    reconciliacion de menciones ya resolvio su mitad de esto retirando por id
+    (`reconcileLinks` devuelve `cancel`); esta es la misma decision.
+
+    La fila local se apaga igual, que es lo que hace desaparecer el chip: el
+    servidor no la conoce, pero la cache de este dispositivo si.
+  */
+  const pendiente = (await store.listPendingFor('link', 'create')).find(
+    (operation) => operation.entityId === linkId,
+  );
+
   await store.upsertCached([
     {
       entity: 'link',
@@ -133,6 +152,12 @@ export async function unlinkLink(linkId: string): Promise<boolean> {
       pending: null,
     },
   ]);
+
+  if (pendiente) {
+    await store.remove(pendiente.operationId);
+    return true;
+  }
+
   await enqueueOperation({
     kind: 'delete',
     entity: 'link',

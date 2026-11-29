@@ -330,25 +330,39 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
   const raiz = join(__dirname, "..", "src");
   const leer = (ruta: string) => readFileSync(join(raiz, ruta), "utf8");
 
+  /*
+    Las seis superficies donde algo se enlaza. El tablero y la lista de cine
+    entran: son pantallas propias (`/board/:id` redirige fuera de la lista, y el
+    carrusel no es `list/[listId].tsx`), y sin ellas un vinculo a un tablero o a
+    una lista de peliculas solo se veria desde el otro extremo.
+  */
   const pantallas = [
     "app/(app)/note/[noteId].tsx",
     "app/(app)/list/[listId].tsx",
     "app/(app)/collection/[collectionId].tsx",
     "app/(app)/bookmark/[bookmarkId].tsx",
     "components/lists/item-edit-sheet.tsx",
+    "app/(app)/board/[listId].tsx",
+    "components/media/media-list-screen.tsx",
   ];
 
-  it("las cuatro pantallas montan la seccion", () => {
-    const faltan = pantallas.filter(
-      (ruta) => !leer(ruta).includes("LinkedEntitiesSection"),
-    );
+  it("todas las superficies montan la seccion, no solo la importan", () => {
+    // El `import` solo no es un montaje: un archivo puede importar la seccion y
+    // no dibujarla (o dibujarla comentada), y el test pasaria en verde mientras
+    // el panel no existe en la pantalla.
+    // Con `\s+` y no un espacio: el montaje se parte en varias lineas cuando la
+    // entidad tiene props, y eso no lo hace menos montaje.
+    const monta = (ruta: string) => /<LinkedEntitiesSection\s+entity=/.test(leer(ruta));
+    const faltan = pantallas.filter((ruta) => !monta(ruta));
 
     expect(faltan).toEqual([]);
   });
 
   it("la seccion y las acciones pasan el desenlazar por `canUnlink`", () => {
-    expect(leer("components/links/linked-entities-section.tsx")).toContain("canUnlink");
-    expect(leer("lib/links/actions.ts")).toContain("canUnlink");
+    // La llamada y no la mencion: la seccion y las acciones tienen que
+    // **invocarla**, no solo nombrarla en un comentario.
+    expect(leer("components/links/linked-entities-section.tsx")).toContain("canUnlink(");
+    expect(leer("lib/links/actions.ts")).toContain("canUnlink(");
   });
 
   it("la seccion marca lo que viene de una mencion", () => {

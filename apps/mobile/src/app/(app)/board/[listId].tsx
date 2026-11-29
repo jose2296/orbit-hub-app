@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FloatingButton } from "@/components/ui/floating-button";
 import { ItemEditSheet } from "@/components/lists/item-edit-sheet";
+import { LinkedEntitiesSection } from "@/components/links/linked-entities-section";
 import { EntityMenuSheet } from "@/components/menus/entity-menu-sheet";
 import { ColumnMenuSheet } from "@/components/lists/column-menu-sheet";
 import { ExportResultSheet } from "@/components/export/export-result-sheet";
@@ -2050,6 +2051,21 @@ export default function BoardScreen() {
             </GestureDetector>
           </View>
         ) : null}
+      </View>
+
+      {/*
+        Lo enlazado con el tablero, y **plegado**: un tablero ocupa la ventana
+        entera (`scroll={false}`, columnas con su propio scroll), asi que un
+        panel abierto de par en par le quitaria el sitio a las columnas. Descansa
+        en una linea y se abre al tocarla; la seccion ya se lleva su propio
+        scroll dentro.
+
+        Y va aqui, no en `list/[listId].tsx`: el tablero no pasa por esa
+        pantalla —lo redirige— y sin esto un vinculo a un tablero seria un
+        vinculo que solo se ve desde el otro lado.
+      */}
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <LinkedEntitiesSection entity={{ type: "list", id: list.id }} collapsible />
       </View>
 
       {/*

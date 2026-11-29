@@ -20,9 +20,9 @@ import { LinkPickerSheet } from "./link-picker-sheet";
 /**
  * Lo que esta enlazado con una cosa, y lo que se puede hacer con ello.
  *
- * Una sola seccion para las cuatro superficies —nota, tarea, coleccion y
- * bookmark—: cuatro copias del mismo panel son cuatro sitios donde arreglar el
- * mismo chip, y el primero que cambia es el que nadie mira.
+ * Una sola seccion para todas las superficies —nota, tarea, lista, tablero,
+ * coleccion, bookmark—: cuatro copias del mismo panel son cuatro sitios donde
+ * arreglar el mismo chip, y el primero que cambia es el que nadie mira.
  *
  * Tres reglas que no son de estilo:
  *
@@ -36,14 +36,29 @@ import { LinkPickerSheet } from "./link-picker-sheet";
  *    la nota; borrar la fila aca la resucita en el proximo guardado. El chip lo
  *    dice, y el camino es quitar el `@` del documento. La regla vive en
  *    `canUnlink`, y `unlinkLink` la vuelve a comprobar antes de escribir.
+ *
+ * ------------------------------------------------------------------
+ * LA VARIANTE PLEGADA, Y POR QUE EXISTE
+ * ------------------------------------------------------------------
+ *
+ * En una pagina que scrollea (nota, coleccion, bookmark, lista) el panel es
+ * contenido y va entero. Pero una nota es un editor `flex: 1` con su propio
+ * `ScrollView` y sin un hueco al final del texto, y un tablero o una lista de
+ * cine ocupan la ventana entera con `scroll={false}`: en esas tres, un panel
+ * siempre abierto es una fila que no se puede quitar de delante y que con el
+ * teclado abierto cuesta alto. Con `collapsible` la seccion descansa en **una
+ * sola linea** —"Vinculos · N" con su chevron— y se abre al tocarla.
  */
 export function LinkedEntitiesSection({
   entity,
   types,
+  collapsible = false,
 }: {
   entity: LinkEnd;
   /** Los tipos que el selector ofrece. Sin valor, los siete. */
   types?: readonly LinkType[];
+  /** Descansa en una linea y se abre al tocarla. Ver la nota de arriba. */
+  collapsible?: boolean;
 }) {
   const theme = useTheme();
   const t = useTranslation();
@@ -54,6 +69,7 @@ export function LinkedEntitiesSection({
   const [aDesenlazar, setADesenlazar] = useState<{ linkId: string; name: string } | null>(
     null,
   );
+  const [abierto, setAbierto] = useState(false);
 
   const total = groups.reduce((suma, grupo) => suma + grupo.rows.length, 0);
   // Lo que ya esta enlazado no se vuelve a ofrecer: el toque no escribiria nada.
@@ -64,6 +80,69 @@ export function LinkedEntitiesSection({
   );
 
   const abrirSelector = () => setPickerOpen(true);
+  const titulo = collapsible ? t("links.titleCount", { count: total }) : t("links.title");
+  const cuerpoVisible = !collapsible || abierto;
+
+  const anadir = (
+    <Button
+      testID="links-add"
+      label={total === 0 ? t("links.add") : t("links.addWithCount", { count: total })}
+      variant="ghost"
+      size="sm"
+      icon="add"
+      fullWidth={false}
+      onPress={abrirSelector}
+    />
+  );
+
+  const grupos = groups.map((grupo) => (
+    <View key={grupo.type} style={{ gap: theme.spacing.xxs }}>
+      <AppText variant="caption" tone="subtle">
+        {t(LINK_TYPE_KEY[grupo.type])}
+      </AppText>
+      {/*
+        Una linea por tipo y no un bloque que crece: el panel vive tambien
+        debajo del editor de una nota, y una seccion que empuja el texto fuera
+        de la pantalla es una seccion que se cierra. Los chips se recorren en
+        horizontal.
+      */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{
+          gap: theme.spacing.xs,
+          paddingRight: theme.spacing.md,
+        }}
+      >
+        {grupo.rows.map((fila) => {
+          const record = records.get(endKey(fila.target)) ?? null;
+          const name = record?.name ?? null;
+          const desenlazable = canUnlink(fila.origin);
+
+          return (
+            <LinkChip
+              key={fila.linkId}
+              row={fila}
+              record={record}
+              name={name}
+              onPress={() => {
+                if (record !== null) router.push(record.route);
+              }}
+              onUnlink={
+                desenlazable
+                  ? () =>
+                      setADesenlazar({
+                        linkId: fila.linkId,
+                        name: name ?? t("mention.unavailable"),
+                      })
+                  : undefined
+              }
+            />
+          );
+        })}
+      </ScrollView>
+    </View>
+  ));
 
   return (
     <View
@@ -82,90 +161,88 @@ export function LinkedEntitiesSection({
           gap: theme.spacing.sm,
         }}
       >
-        <AppText variant="bodyStrong">{t("links.title")}</AppText>
-        {/*
-          El contador va en el nombre accesible de este boton y no en un icono
-          mudo: es la unica forma de que quien usa un lector de pantalla sepa
-          cuantos vinculos hay sin recorrer los chips uno por uno.
-        */}
-        <Button
-          testID="links-add"
-          label={
-            total === 0 ? t("links.add") : t("links.addWithCount", { count: total })
-          }
-          variant="ghost"
-          size="sm"
-          icon="add"
-          fullWidth={false}
-          onPress={abrirSelector}
-        />
-      </View>
-
-      {isLoading ? null : total === 0 ? (
-        <View style={{ gap: theme.spacing.xs }}>
-          <AppText variant="caption" tone="subtle">
-            {t("links.empty")}
-          </AppText>
-          <Button
-            testID="links-add-empty"
-            label={t("links.add")}
-            variant="secondary"
-            size="sm"
-            icon="add"
-            fullWidth={false}
-            onPress={abrirSelector}
-          />
-        </View>
-      ) : (
-        groups.map((grupo) => (
-          <View key={grupo.type} style={{ gap: theme.spacing.xxs }}>
-            <AppText variant="caption" tone="subtle">
-              {t(LINK_TYPE_KEY[grupo.type])}
+        {collapsible ? (
+          <Pressable
+            testID={`links-toggle-${entity.type}`}
+            accessibilityRole="button"
+            accessibilityLabel={titulo}
+            accessibilityState={{ expanded: abierto }}
+            onPress={() => setAbierto((valor) => !valor)}
+            hitSlop={8}
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: theme.spacing.xs,
+            }}
+          >
+            <AppText variant="bodyStrong" accessibilityRole="header">
+              {titulo}
+            </AppText>
+            <Ionicons
+              name={abierto ? "chevron-up" : "chevron-down"}
+              size={theme.iconSize.callout}
+              color={theme.colors.textMuted}
+            />
+          </Pressable>
+        ) : (
+          <>
+            <AppText variant="bodyStrong" accessibilityRole="header">
+              {t("links.title")}
             </AppText>
             {/*
-              Una linea por tipo y no un bloque que crece: el panel vive tambien
-              debajo del editor de una nota, y una seccion que empuja el texto
-              fuera de la pantalla es una seccion que se cierra. Los chips se
-              recorren en horizontal.
+              El contador va en el nombre accesible de este boton y no en un
+              icono mudo: es la unica forma de que quien usa un lector de
+              pantalla sepa cuantos vinculos hay sin recorrer los chips uno por
+              uno.
             */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                gap: theme.spacing.xs,
-                paddingRight: theme.spacing.md,
-              }}
-            >
-              {grupo.rows.map((fila) => {
-                const record = records.get(endKey(fila.target)) ?? null;
-                const name = record?.name ?? null;
-                const desenlazable = canUnlink(fila.origin);
+            {total === 0 ? null : anadir}
+          </>
+        )}
+      </View>
 
-                return (
-                  <LinkChip
-                    key={fila.linkId}
-                    row={fila}
-                    record={record}
-                    name={name}
-                    onPress={() => {
-                      if (record !== null) router.push(record.route);
-                    }}
-                    onUnlink={
-                      desenlazable
-                        ? () =>
-                            setADesenlazar({
-                              linkId: fila.linkId,
-                              name: name ?? t("mention.unavailable"),
-                            })
-                        : undefined
-                    }
-                  />
-                );
-              })}
+      {cuerpoVisible ? (
+        <View style={{ gap: theme.spacing.sm }}>
+          {collapsible && total > 0 ? (
+            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+              {anadir}
+            </View>
+          ) : null}
+
+          {isLoading ? null : total === 0 ? (
+            <View style={{ gap: theme.spacing.xs }}>
+              <AppText variant="caption" tone="subtle">
+                {t("links.empty")}
+              </AppText>
+              <Button
+                testID="links-add-empty"
+                label={t("links.add")}
+                variant="secondary"
+                size="sm"
+                icon="add"
+                fullWidth={false}
+                onPress={abrirSelector}
+              />
+            </View>
+          ) : collapsible ? (
+            /*
+              Plegada y abierta sobre una pantalla que no scrollea (un tablero,
+              un carrusel), la lista de grupos se lleva su propio scroll y un
+              alto maximo: siete tipos abiertos empujarian las columnas o el
+              carrusel fuera de la ventana, que es exactamente lo que la
+              variante plegada viene a evitar.
+            */
+            <ScrollView
+              style={{ maxHeight: EXPANDED_MAX_HEIGHT }}
+              showsVerticalScrollIndicator={false}
+            >
+              {grupos}
             </ScrollView>
-          </View>
-        ))
-      )}
+          ) : (
+            grupos
+          )}
+        </View>
+      ) : null}
 
       {/*
         El selector del panel, con sus siete tipos. No es la hoja de menciones:
@@ -208,11 +285,39 @@ export function LinkedEntitiesSection({
 }
 
 /**
+ * El alto maximo del cuerpo abierto de la variante plegada.
+ *
+ * Es el unico tamano literal del panel y vive aqui, en un solo sitio, porque no
+ * es un token de la escala: la escala es de espaciado y de radios, y esto es
+ * "cuanto puede crecer algo antes de comerse la pantalla que tiene detras". 240
+ * son unos cuatro grupos visibles, que es mas de lo que se abre a mirar de una
+ * vez; el resto se recorre con el dedo dentro de la lista.
+ */
+const EXPANDED_MAX_HEIGHT = 240;
+
+/**
+ * La geometria del chip, literal y en un solo sitio.
+ *
+ * El alto no sale de `spacing` porque un chip no es un hueco: 34 es el alto de
+ * un control pequeno de la app. El ancho maximo evita que un titulo largo se
+ * coma la linea entera. La opacidad es el apagado de "no disponible": el mismo
+ * tono que usa una fila deshabilitada, aplicado al chip entero.
+ */
+const CHIP_HEIGHT = 34;
+const CHIP_MAX_WIDTH = 220;
+const CHIP_DIM_OPACITY = 0.55;
+
+/**
  * Un chip: el icono o emoji del destino, su nombre de ahora, y de donde viene.
  *
  * Mantener pulsado solo hace algo cuando el vinculo es manual; en uno que viene
  * de una mencion el gesto no abre nada, porque no hay nada que abrir. La marca
  * del `@` esta para que se sepa sin intentarlo.
+ *
+ * Un chip "no disponible" **no esta deshabilitado**: no navega —no hay a donde—
+ * pero se puede mantener pulsado para quitar el vinculo, y un control que se
+ * anuncia como deshabilitado y contesta a una pulsacion larga es una etiqueta
+ * que miente. El aviso de lo que hace el toque cambia con el estado.
  */
 function LinkChip({
   row,
@@ -234,35 +339,41 @@ function LinkChip({
   const deMencion = row.origin === "mention";
   const etiqueta = `${t(LINK_TYPE_KEY[row.target.type])}: ${name ?? t("mention.unavailable")}`;
 
+  /*
+    El aviso dice lo que hace **el toque**, que es lo que se acaba de anunciar:
+    navegar cuando se puede, y nada cuando el otro extremo no esta. "Desenlazar"
+    es la pulsacion larga, y prometerla en el toque era anunciar una accion que
+    no ocurre. Un chip de mencion no tiene ninguna de las dos: su vinculo se
+    quita del texto de la nota.
+  */
+  const aviso = deMencion
+    ? t("links.fromMention")
+    : disponible
+      ? t("links.openHint")
+      : onUnlink !== undefined
+        ? t("links.unlinkHint")
+        : undefined;
+
   return (
     <Pressable
       testID={`link-chip-${row.target.type}-${row.target.id}`}
       accessibilityRole="button"
       accessibilityLabel={deMencion ? `${etiqueta}. ${t("links.fromMention")}` : etiqueta}
-      accessibilityState={{ disabled: !disponible }}
-      accessibilityHint={
-        onUnlink !== undefined
-          ? t("links.unlink")
-          : deMencion
-            ? t("links.fromMention")
-            : undefined
-      }
+      accessibilityHint={aviso}
       onPress={onPress}
       onLongPress={onUnlink}
-      // Un chip apagado no navega pero si se puede mantener pulsado: un vinculo
-      // a algo que ya no esta sigue siendo un vinculo que se puede quitar.
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         gap: theme.spacing.xs,
-        maxWidth: 220,
-        height: 34,
+        maxWidth: CHIP_MAX_WIDTH,
+        height: CHIP_HEIGHT,
         paddingHorizontal: theme.spacing.sm,
         borderRadius: theme.radius.pill,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surfaceMuted,
-        opacity: disponible ? (pressed ? 0.7 : 1) : 0.55,
+        opacity: disponible ? (pressed ? 0.7 : 1) : CHIP_DIM_OPACITY,
       })}
     >
       {record !== null && record.icon !== null && record.icon.type === "vector" ? (
