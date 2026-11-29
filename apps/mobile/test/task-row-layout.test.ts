@@ -629,9 +629,10 @@ describe('la fila de una tarea no reserva el asa de arrastrar', () => {
     // icon and the title line up between rows. The badge is still first on that
     // line, so it is still the one that survives.
     expect(taskRow).toContain('metaTag');
-    // And the second line is drawn only when there is something to draw.
-    expect(taskRow).toContain(
-      '{item.priority !== "none" || item.tags.length > 0 ? (',
+    // And the second line is drawn only when there is something to draw: a
+    // priority, a label, or — since the link badge — one destination.
+    expect(taskRow).toMatch(
+      /\{item\.priority !== "none" \|\|\s*item\.tags\.length > 0 \|\|\s*link !== null \? \(/,
     );
     const meta = taskRow.slice(taskRow.indexOf('metaTag: {'));
     expect(meta).toContain('flexShrink: 1');
@@ -1256,7 +1257,12 @@ describe('el panel de un elemento: dos velocidades de guardado', () => {
   });
 
   it('un solo boton de guardar: el del pie, y no otro aqui dentro', () => {
-    expect(panel, 'delega en onSave').toContain('onSave={confirmar}');
+    // El pie se apaga en la pagina de borrar, que no tiene nada que guardar y
+    // cuyo unico boton es el rojo de confirmar. En las demas, el commit sigue
+    // siendo el mismo `confirmar` de siempre.
+    expect(panel, 'delega en onSave').toContain(
+      'onSave={page === "delete" ? undefined : confirmar}',
+    );
     expect(panel, 'y no pinta un boton de guardar propio').not.toMatch(
       /<Button[\s\S]{0,200}label=\{t\("(itemCreate\.save|rename\.save)"\)\}/,
     );

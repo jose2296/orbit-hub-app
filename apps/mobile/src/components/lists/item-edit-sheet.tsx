@@ -16,7 +16,6 @@ import { stateOf } from "@orbit-hub/contracts";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Badge, tonesFor } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useA11yHint } from "@/components/ui/a11y-hint";
 import { IconPickerPanel } from "@/components/ui/icon-picker-sheet";
@@ -47,7 +46,7 @@ import { TagColorPicker } from "./tag-color-picker";
 const DESCRIPTION_SHEET_RATIO = 0.95;
 const DESCRIPTION_CHROME = 230;
 
-type Page = "edit" | "icon" | "tags" | "description" | "etiquetas";
+type Page = "edit" | "icon" | "tags" | "description" | "etiquetas" | "delete";
 
 const PRIORITIES: Priority[] = ["none", "low", "medium", "high"];
 
@@ -550,8 +549,10 @@ export function ItemEditSheet({
     );
   }, [isNew, item, title, annotation, descDoc, draft, colores, tagColors]);
 
-  // Borrar pide confirmacion: el elemento no vuelve si se pulsa por error.
-  const [confirmarBorrado, setConfirmarBorrado] = useState(false);
+  // Borrar pide confirmacion, y la pregunta es **una pagina de esta hoja**:
+  // un `ConfirmDialog` aqui seria un `Modal` dentro de otro `Modal`, que en la
+  // web deja pasar el toque y en un movil deja la ventana de arriba sorda.
+  // Ver el bloque de la pagina "delete" mas abajo.
 
   /*
     Los hooks van **antes** del `return null` de mas abajo, y no por estetica.
@@ -827,7 +828,9 @@ export function ItemEditSheet({
   };
 
   const subtitle =
-    page === "icon"
+    page === "delete"
+      ? t("confirm.irreversible")
+      : page === "icon"
       ? t("itemEdit.iconSubtitle")
       : page === "description"
         ? t("itemEdit.descriptionSubtitle")
@@ -862,7 +865,7 @@ export function ItemEditSheet({
         donde se busca y en el que no se mira, y el de dentro se va con el
         contenido en una hoja larga.
       */
-      onSave={confirmar}
+      onSave={page === "delete" ? undefined : confirmar}
       saveLabel={isNew ? t("itemCreate.create") : t("rename.save")}
       saveDisabledReason={sinNombre ? t("itemEdit.nameNeeded") : undefined}
     >
@@ -1266,32 +1269,25 @@ export function ItemEditSheet({
             */}
 
             {/* Last, red, and it says what it is going to take with it. A row
-                being created has nothing to delete yet. */}
+                being created has nothing to delete yet.
+
+                **Y no confirma aqui**: abre la pagina "delete" de esta misma
+                hoja. Un `Modal` dentro de otro no recibe el toque —en la web el
+                clic atraviesa la capa de arriba y en un movil dos ventanas
+                nativas apiladas dejan la de arriba sorda—, y el pie del panel es
+                el sitio donde el pulgar ya esta. La vuelta a esta pagina es la
+                flecha de la cabecera, que es donde se cancela todo lo demas. */}
             {!isNew ? (
               <View
                 style={{ gap: theme.spacing.xs, marginTop: theme.spacing.sm }}
               >
                 <Button
+                  testID="item-delete"
                   label={t("itemEdit.delete")}
                   icon="trash-outline"
                   variant="danger"
                   fullWidth
-                  onPress={() => setConfirmarBorrado(true)}
-                />
-                <ConfirmDialog
-                  visible={confirmarBorrado}
-                  title={t("itemOptions.deleteTitle", { name: item?.title ?? "" })}
-                  body={t("itemOptions.deleteBody")}
-                  confirmLabel={t("common.delete")}
-                  cancelLabel={t("common.cancel")}
-                  destructive
-                  onConfirm={() => {
-                    setConfirmarBorrado(false);
-                    onClose();
-                    void removeItem(item!);
-                    onDeleted?.();
-                  }}
-                  onCancel={() => setConfirmarBorrado(false)}
+                  onPress={() => setPage("delete")}
                 />
                 <AppText variant="caption" tone="subtle">
                   {t("confirm.irreversible")}
@@ -1442,63 +1438,112 @@ export function ItemEditSheet({
                     </AppText>
                   </Pressable>
                   {abierta ? (
-                    <View style={{ gap: theme.spacing.sm }}>
-                      <TextField
-                        label={t("tags.renameLabel")}
-                        value={nombreEditado}
-                        onChangeText={setNombreEditado}
-                        autoCapitalize="words"
-                        returnKeyType="done"
-                        onSubmitEditing={() => void renombrarTag(tag)}
+                    aBorrarTag === tag ? (
+                      /*
+                        La pregunta **sustituye al editor de la etiqueta** y no se
+                        suma debajo: los campos, el selector de color y el boton de
+                        borrar son altos, y una confirmacion que aparece despues de
+                        todo eso nace debajo del pie de la hoja. Al cancelar vuelve
+                        el editor tal como estaba.
+                      */
+                      <InlineConfirm
+                        testID="tag-delete-prompt"
+                        title={t("tags.deleteTitle", { name: tag })}
+                        body={t(pluralKey("tags.deleteBody", usosDe(tag)), {
+                          count: usosDe(tag),
+                        })}
+                        confirmLabel={t("common.delete")}
+                        cancelLabel={t("common.cancel")}
+                        onConfirm={() => void borrarEtiqueta(tag)}
+                        onCancel={() => setABorrarTag(null)}
                       />
-                      {renombreRepetido ? (
-                        <AppText variant="caption" style={{ color: theme.colors.danger }}>
-                          {t("tags.nameTaken")}
-                        </AppText>
-                      ) : null}
-                      <TagColorPicker
-                        tag={nombreNuevoEditado || tag}
-                        value={coloresVistos[tag] ?? null}
-                        onChange={(hex) => void pickColor(tag, hex)}
-                        onPreviewChange={(hex) =>
-                          setVistaPrevia((previa) =>
-                            previa?.tag === tag && previa?.hex === hex ? previa : { tag, hex },
-                          )
-                        }
-                        onClose={() => setEditandoTag(null)}
-                      />
-                      <Button
-                        label={t("tags.saveRename")}
-                        disabled={!renombrePosible}
-                        fullWidth
-                        onPress={() => void renombrarTag(tag)}
-                      />
-                      <Button
-                        label={t("tags.deleteLabel")}
-                        icon="trash-outline"
-                        variant="danger"
-                        fullWidth
-                        onPress={() => setABorrarTag(tag)}
-                      />
-                    </View>
+                    ) : (
+                      <View style={{ gap: theme.spacing.sm }}>
+                        <TextField
+                          label={t("tags.renameLabel")}
+                          value={nombreEditado}
+                          onChangeText={setNombreEditado}
+                          autoCapitalize="words"
+                          returnKeyType="done"
+                          onSubmitEditing={() => void renombrarTag(tag)}
+                        />
+                        {renombreRepetido ? (
+                          <AppText variant="caption" style={{ color: theme.colors.danger }}>
+                            {t("tags.nameTaken")}
+                          </AppText>
+                        ) : null}
+                        <TagColorPicker
+                          tag={nombreNuevoEditado || tag}
+                          value={coloresVistos[tag] ?? null}
+                          onChange={(hex) => void pickColor(tag, hex)}
+                          onPreviewChange={(hex) =>
+                            setVistaPrevia((previa) =>
+                              previa?.tag === tag && previa?.hex === hex ? previa : { tag, hex },
+                            )
+                          }
+                          onClose={() => setEditandoTag(null)}
+                        />
+                        <Button
+                          label={t("tags.saveRename")}
+                          disabled={!renombrePosible}
+                          fullWidth
+                          onPress={() => void renombrarTag(tag)}
+                        />
+                        <Button
+                          testID={`tag-delete-${tag}`}
+                          label={t("tags.deleteLabel")}
+                          icon="trash-outline"
+                          variant="danger"
+                          fullWidth
+                          onPress={() => setABorrarTag(tag)}
+                        />
+                      </View>
+                    )
                   ) : null}
                 </View>
               );
             })}
-            <ConfirmDialog
-              visible={aBorrarTag !== null}
-              title={t("tags.deleteTitle", { name: aBorrarTag ?? "" })}
-              body={t(pluralKey("tags.deleteBody", usosDe(aBorrarTag ?? "")), {
-                count: usosDe(aBorrarTag ?? ""),
-              })}
-              confirmLabel={t("common.delete")}
-              cancelLabel={t("common.cancel")}
-              destructive
-              onConfirm={() => {
-                if (aBorrarTag) void borrarEtiqueta(aBorrarTag);
-              }}
-              onCancel={() => setABorrarTag(null)}
-            />
+          </View>
+        ) : null}
+
+        {/*
+          La pagina de borrar: el paso de confirmacion, con su vuelta en la
+          cabecera y sin el pie de Guardar —aqui no hay nada que guardar—. Dice
+          lo mismo que decia el dialogo, que no se puede deshacer incluido, y el
+          boton rojo es el unico que borra.
+        */}
+        {page === "delete" ? (
+          <View testID="item-delete-prompt" style={{ gap: theme.spacing.md }}>
+            <View style={{ gap: theme.spacing.xs }}>
+              <AppText variant="bodyStrong">
+                {t("itemOptions.deleteTitle", { name: item?.title ?? "" })}
+              </AppText>
+              <AppText variant="body" tone="muted">
+                {t("itemOptions.deleteBody")}
+              </AppText>
+            </View>
+            <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
+              <Button
+                testID="item-delete-cancel"
+                label={t("common.cancel")}
+                variant="secondary"
+                fullWidth={false}
+                style={{ flex: 1 }}
+                onPress={() => setPage("edit")}
+              />
+              <Button
+                testID="item-delete-confirm"
+                label={t("common.delete")}
+                variant="danger"
+                fullWidth={false}
+                style={{ flex: 1 }}
+                onPress={() => {
+                  onClose();
+                  void removeItem(item!);
+                  onDeleted?.();
+                }}
+              />
+            </View>
           </View>
         ) : null}
 
@@ -1511,6 +1556,80 @@ export function ItemEditSheet({
         */}
       </View>
     </Sheet>
+  );
+}
+
+/**
+ * Una pregunta de si o no **dentro** de la hoja, sin abrir otra.
+ *
+ * Lo usa el borrado de una etiqueta: sustituye al `ConfirmDialog` que vivia
+ * aqui, y el motivo es el de siempre: un `Modal` dentro de otro `Modal` no
+ * recibe el toque. En la web el clic atraviesa la capa de arriba y llega a lo de
+ * atras —se pulsaba "Eliminar" y no pasaba nada, o peor, se cerraba la hoja— y
+ * en un movil dos ventanas nativas apiladas dejan la de arriba sin responder.
+ *
+ * Se pinta con el mismo lenguaje que la confirmacion en linea del panel de
+ * vinculos: un cuadro con el borde del tema, el titulo, el cuerpo y los dos
+ * botones en una fila, con el que no hace nada a la izquierda. No es un dialogo,
+ * asi que no oscurece el resto de la hoja: la persona sigue viendo lo que iba a
+ * borrar.
+ */
+function InlineConfirm({
+  testID,
+  title,
+  body,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: {
+  testID: string;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const theme = useTheme();
+
+  return (
+    <View
+      testID={testID}
+      style={{
+        gap: theme.spacing.sm,
+        padding: theme.spacing.md,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: theme.radius.md,
+        backgroundColor: theme.colors.surfaceMuted,
+      }}
+    >
+      <AppText variant="bodyStrong">{title}</AppText>
+      <AppText variant="caption" tone="muted">
+        {body}
+      </AppText>
+      <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
+        <Button
+          testID={`${testID}-cancel`}
+          label={cancelLabel}
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          style={{ flex: 1 }}
+          onPress={onCancel}
+        />
+        <Button
+          testID={`${testID}-confirm`}
+          label={confirmLabel}
+          variant="danger"
+          size="sm"
+          fullWidth={false}
+          style={{ flex: 1 }}
+          onPress={onConfirm}
+        />
+      </View>
+    </View>
   );
 }
 
