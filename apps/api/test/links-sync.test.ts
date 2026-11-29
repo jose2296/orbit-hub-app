@@ -1,5 +1,5 @@
 import type { LinkOrigin, LinkType, SyncOperation } from '@orbit-hub/contracts';
-import { pairKeyOf } from '@orbit-hub/contracts';
+import { linkIdFor, pairKeyOf } from '@orbit-hub/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -208,12 +208,41 @@ interface Punta {
   origin?: LinkOrigin;
 }
 
+/**
+ * El id que el contrato deriva de la pareja.
+ *
+ * El push ya no acepta un id cualquiera para un vinculo: dos dispositivos que
+ * crean el mismo par tienen que mandar el mismo, y por eso el arnes lo calcula
+ * con la misma funcion que el servidor en vez de inventarlo.
+ */
+function idDePar(punta: Punta): string {
+  return linkIdFor(pairKeyOf(punta.fromType, punta.fromId, punta.toType, punta.toId));
+}
+
+/** Un create de vinculo con el id que se le pida, para poder mandar uno malo. */
+async function enlazarConId(
+  user: TestUser,
+  punta: Punta,
+  entityId: string,
+  clientId?: string,
+): Promise<Resultado & { id: string }> {
+  const response = await push(user, [
+    operation({
+      entity: 'link',
+      kind: 'create',
+      entityId,
+      payload: { ...punta },
+      ...(clientId === undefined ? {} : { clientId }),
+    }),
+  ]);
+  return { id: entityId, ...(response.body.data.results[0] as Resultado) };
+}
+
 async function enlazar(
   user: TestUser,
   punta: Punta,
 ): Promise<Resultado & { id: string }> {
-  const { id, result } = await crear(user, 'link', { ...punta });
-  return { id, ...result };
+  return enlazarConId(user, punta, idDePar(punta));
 }
 
 async function enlazarAplicado(
@@ -442,6 +471,59 @@ describe('un vinculo se escribe por el push', () => {
     });
     expect(fila?.origin).toBe('manual');
     expect(fila?.version).toBe(primera.version + 1);
+  });
+
+  it('rechaza un id que no deriva del par', async () => {
+    /*
+      El id de un vinculo lo deriva el contrato de la pareja, y el servidor lo
+      comprueba antes de buscar nada. Sin la comprobacion, dos dispositivos que
+      creaban el mismo par sin haberse visto insertaban su propio id: el primero
+      ganaba la clave y el segundo se respondia con la fila ganadora, pero el
+      primero se quedaba con una fila `pending` en su cache que el pull nunca
+      llenaba --el fantasma que encontro la revision de la etapa 1--.
+    */
+    const { noteId, itemId, actor } = await notaYTarea();
+    const punta = {
+      fromType: 'note' as LinkType,
+      fromId: noteId,
+      toType: 'list_item' as LinkType,
+      toId: itemId,
+    };
+
+    const pushResult = await enlazarConId(actor, punta, randomUUID());
+
+    expect(pushResult.status).toBe('rejected');
+    expect(pushResult.error).toMatch(/derived from its pair/i);
+    expect(await filasDelPar(punta)).toHaveLength(0);
+  });
+
+  it('dos dispositivos que crean el mismo par fabrican el mismo id', async () => {
+    // La razon de derivar el id: el par es la identidad, no la fila. Con el mismo
+    // id, el segundo create del otro dispositivo se responde y no deja una
+    // segunda fila --ni un id distinto que la cache del primero no sepa llenar--.
+    const { noteId, itemId, actor } = await notaYTarea();
+    const punta = {
+      fromType: 'note' as LinkType,
+      fromId: noteId,
+      toType: 'list_item' as LinkType,
+      toId: itemId,
+    };
+
+    const primera = await enlazar(actor, punta);
+    expect(primera.status).toBe('applied');
+
+    const segunda = await enlazarConId(
+      actor,
+      { fromType: 'list_item', fromId: itemId, toType: 'note', toId: noteId },
+      primera.id,
+      'otro-dispositivo',
+    );
+    expect(segunda.status).toBe('applied');
+    expect(segunda.id).toBe(primera.id);
+
+    const filas = await filasDelPar(punta);
+    expect(filas).toHaveLength(1);
+    expect(filas[0]?.id).toBe(primera.id);
   });
 
   it('rechaza un vinculo entre dos espacios distintos', async () => {

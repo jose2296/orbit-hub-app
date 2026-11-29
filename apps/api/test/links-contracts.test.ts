@@ -1,4 +1,12 @@
-import { linkClaimSchema, linkSchema, mentionsOf, pairKeyOf } from '@orbit-hub/contracts';
+import {
+  LINK_NAMESPACE,
+  linkClaimSchema,
+  linkIdFor,
+  linkSchema,
+  mentionsOf,
+  pairKeyOf,
+  uuidV5,
+} from '@orbit-hub/contracts';
 import { describe, expect, it } from 'vitest';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -132,6 +140,43 @@ describe('el contrato de un vínculo', () => {
     expect(pairKeyOf('list', A, 'list_item', B)).toBe(`list:${A}|list_item:${B}`);
     expect(pairKeyOf('list_item', B, 'list', A)).toBe(`list:${A}|list_item:${B}`);
     expect(pairKeyOf('list', A, 'list_item', B)).toBe(pairKeyOf('list_item', B, 'list', A));
+  });
+});
+
+/**
+ * La identidad de un vinculo sale de la pareja.
+ *
+ * Dos dispositivos que crean el mismo par sin haberse visto tienen que fabricar
+ * el mismo id, o el pull trae dos filas del mismo vinculo y el panel lo dibuja
+ * dos veces. El namespace es fijo: cambiarlo mueve todos los ids y una lapida
+ * vieja deja de encontrarse.
+ */
+describe('linkIdFor', () => {
+  const CLASE = `list_item:${B}|note:${A}`;
+
+  it('es deterministico y sale del namespace fijo', () => {
+    expect(linkIdFor(CLASE)).toBe(linkIdFor(CLASE));
+    expect(linkIdFor(CLASE)).toBe(uuidV5(LINK_NAMESPACE, CLASE));
+    expect(LINK_NAMESPACE).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  it('cambia con el par', () => {
+    expect(linkIdFor(CLASE)).not.toBe(linkIdFor(`note:${A}|note:${B}`));
+  });
+
+  it('es el mismo id para las dos direcciones del par', () => {
+    expect(linkIdFor(pairKeyOf('note', A, 'list_item', B))).toBe(
+      linkIdFor(pairKeyOf('list_item', B, 'note', A)),
+    );
+  });
+
+  /**
+   * El valor fijo, y no solo la propiedad: un namespace que se cambie "por
+   * prolijo" mueve cada id y los vinculos ya sincronizados quedan huerfanos. Si
+   * este numero cambia, es una migracion y no un refactor.
+   */
+  it('un par conocido produce siempre el mismo id', () => {
+    expect(linkIdFor(CLASE)).toBe('f953c8bc-4215-5049-8071-7f65c578ceb3');
   });
 });
 

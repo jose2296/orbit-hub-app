@@ -18,6 +18,7 @@ import {
   journalEntryIdFor,
   journalEntryPayloadSchema,
   linkClaimSchema,
+  linkIdFor,
   normalizaColor,
   noteDocumentSchema,
   noteDocumentToPlainText,
@@ -1055,8 +1056,19 @@ export class SyncService {
       existing !== null &&
       !mismoDocumentoDeDiario(operation, existing);
 
+    /*
+      Un vinculo no se absorbe aca, y por eso el `entity !== 'link'`.
+
+      Con el id derivado de la pareja, un create de un par que ya existe
+      **siempre** encuentra su fila por id, y absorberlo en este bloque se
+      saltaria la rama del vinculo entera: la unificacion del origen, la
+      reescritura de la pertenencia y el revive de una lapida. Un vinculo
+      repetido se responde desde su rama, que es la unica que sabe que hacer con
+      el. Para las demas entidades el bloque sigue igual: un create que llega
+      tarde es el reintento de la misma escritura.
+    */
     if (operation.kind === 'create' && !diarioDistinto) {
-      if (existing) {
+      if (existing && entity !== 'link') {
         // A workspace whose owner membership went missing is a row nobody can
         // reach: every read of it joins on the membership and 404s, every child
         // fails the write check, and retrying the create can never fix it because
@@ -1565,6 +1577,24 @@ export class SyncService {
             enlace.toType,
             enlace.toId,
           );
+
+          /*
+            **Regla 7, primera mitad.** El id tambien sale de la pareja.
+
+            La identidad de un vinculo es la clave, y el id tiene que decir lo
+            mismo: dos dispositivos que crean el par sin haberse visto fabrican el
+            mismo id, y el segundo create se responde en vez de dejar una fila
+            fantasma en la cache del primero. Un id distinto no es un error de
+            estilo, es una fila que el pull nunca llena.
+
+            Va antes de buscar la fila existente: un id que no corresponde al par
+            no tiene nada que buscar, y responderlo con la fila que gano seria
+            aceptar un reclamo que no es el suyo.
+          */
+          if (operation.entityId !== linkIdFor(pairKey)) {
+            throw HttpError.validation("A link's id is derived from its pair");
+          }
+
           let yaExiste = await syncRepository.findLinkByPairKey(pairKey);
 
           if (!yaExiste) {
