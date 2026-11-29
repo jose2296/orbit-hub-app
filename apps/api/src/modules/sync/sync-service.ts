@@ -1539,7 +1539,9 @@ export class SyncService {
               vinculo cambio cuando es el mismo.
             - existe con lapida: se revive. **Insertar no es una opcion**,
               `links_pair_key_idx` es unico sobre las lapidas tambien.
-            - no existe: se inserta.
+            - no existe: se inserta. Si otro dispositivo la inserto entre la
+              busqueda y el INSERT, `links_pair_key_idx` lo dice, la fila se relee
+              y la operacion sigue por el final que le toque: viva, o con lapida.
 
             La pertenencia --`workspaceId` y `ownerId`-- no la decide la fila,
             la deciden las puntas, y se reescribe en los dos finales que escriben:
@@ -1563,44 +1565,58 @@ export class SyncService {
             enlace.toType,
             enlace.toId,
           );
-          const yaExiste = await syncRepository.findLinkByPairKey(pairKey);
+          let yaExiste = await syncRepository.findLinkByPairKey(pairKey);
 
-          if (yaExiste) {
-            const espacioActual = (yaExiste['workspaceId'] as string | null) ?? null;
-            const duenioActual = (yaExiste['ownerId'] as string | null) ?? null;
-            const mismaPertenencia =
-              espacioActual === workspaceDelVinculo && duenioActual === duenioDelVinculo;
-            const origen =
-              yaExiste['origin'] === 'manual' || enlace.origin === 'manual'
-                ? 'manual'
-                : 'mention';
-
-            if (yaExiste['deletedAt']) {
-              const row = await syncRepository.updateEntity('link', yaExiste.id, {
-                deletedAt: null,
+          if (!yaExiste) {
+            try {
+              const row = await syncRepository.insertEntity('link', {
+                id: operation.entityId,
                 workspaceId: workspaceDelVinculo,
                 ownerId: duenioDelVinculo,
-                origin: origen,
+                fromType: enlace.fromType,
+                fromId: enlace.fromId,
+                toType: enlace.toType,
+                toId: enlace.toId,
+                origin: enlace.origin,
+                pairKey,
               });
               return { status: 'applied', version: row.version };
+            } catch (error) {
+              /*
+                La carrera de dos dispositivos que crean la misma pareja a la vez:
+                los dos buscaron la clave, ninguno la encontro, y el segundo choca
+                contra `links_pair_key_idx`. Antes la respuesta era `rejected` y el
+                cliente perdia la operacion de un vinculo que **si existe**.
+
+                La fila que gano no se responde a ciegas: se relee y se cae en el
+                mismo manejo que si hubiera estado desde el principio. Si la que
+                gano esta en lapida, este reenlace la revive; si su pertenencia se
+                movio, se reescribe; y si es `mention` y el reclamo es `manual`, el
+                origen se unifica a `manual`. Responder con su version sin mirarla
+                dejaba las tres cosas sin hacer: un reenlace que se pierde, una
+                fila en el espacio viejo y un vinculo manual que la etapa 2
+                volveria a borrar. Cualquier otra violacion sigue subiendo, porque
+                solo el 23505 llega hasta aca.
+              */
+              if (postgresCode(error) !== '23505') throw error;
+
+              yaExiste = await syncRepository.findLinkByPairKey(pairKey);
+              if (!yaExiste) throw error;
             }
+          }
 
-            /*
-              Una pareja que nunca se borro tambien puede haber cambiado de
-              pertenencia o de origen: reenlazar es la operacion normal --el chip
-              de una nota, el boton del panel--, y una punta se puede haber mudado
-              desde que se enlazo.
+          const espacioActual = (yaExiste['workspaceId'] as string | null) ?? null;
+          const duenioActual = (yaExiste['ownerId'] as string | null) ?? null;
+          const mismaPertenencia =
+            espacioActual === workspaceDelVinculo && duenioActual === duenioDelVinculo;
+          const origen =
+            yaExiste['origin'] === 'manual' || enlace.origin === 'manual'
+              ? 'manual'
+              : 'mention';
 
-              Solo se escribe cuando algo no coincide. Cuando coincide, la
-              respuesta es la de siempre: `applied` con la version de la fila y
-              sin escribir, porque reenlazar lo mismo no puede contarles a todos
-              los dispositivos que el vinculo cambio.
-            */
-            if (mismaPertenencia && yaExiste['origin'] === origen) {
-              return { status: 'applied', version: yaExiste.version };
-            }
-
+          if (yaExiste['deletedAt']) {
             const row = await syncRepository.updateEntity('link', yaExiste.id, {
+              deletedAt: null,
               workspaceId: workspaceDelVinculo,
               ownerId: duenioDelVinculo,
               origin: origen,
@@ -1608,37 +1624,27 @@ export class SyncService {
             return { status: 'applied', version: row.version };
           }
 
-          try {
-            const row = await syncRepository.insertEntity('link', {
-              id: operation.entityId,
-              workspaceId: workspaceDelVinculo,
-              ownerId: duenioDelVinculo,
-              fromType: enlace.fromType,
-              fromId: enlace.fromId,
-              toType: enlace.toType,
-              toId: enlace.toId,
-              origin: enlace.origin,
-              pairKey,
-            });
-            return { status: 'applied', version: row.version };
-          } catch (error) {
-            /*
-              La carrera de dos dispositivos que crean la misma pareja a la vez:
-              los dos buscaron la clave, ninguno la encontro, y el segundo choca
-              contra `links_pair_key_idx`. Antes la respuesta era `rejected` y el
-              cliente perdia la operacion de un vinculo que **si existe**.
+          /*
+            Una pareja que nunca se borro tambien puede haber cambiado de
+            pertenencia o de origen: reenlazar es la operacion normal --el chip
+            de una nota, el boton del panel--, y una punta se puede haber mudado
+            desde que se enlazo.
 
-              La identidad es la pareja, asi que el segundo no tiene nada que
-              deshacer: se lee la fila que gano y se le responde con su version,
-              que es la que el primero ya escribio. Cualquier otra violacion sigue
-              subiendo, porque solo el 23505 tiene esta respuesta.
-            */
-            if (postgresCode(error) !== '23505') throw error;
-
-            const concurrente = await syncRepository.findLinkByPairKey(pairKey);
-            if (!concurrente) throw error;
-            return { status: 'applied', version: concurrente.version };
+            Solo se escribe cuando algo no coincide. Cuando coincide, la
+            respuesta es la de siempre: `applied` con la version de la fila y
+            sin escribir, porque reenlazar lo mismo no puede contarles a todos
+            los dispositivos que el vinculo cambio.
+          */
+          if (mismaPertenencia && yaExiste['origin'] === origen) {
+            return { status: 'applied', version: yaExiste.version };
           }
+
+          const row = await syncRepository.updateEntity('link', yaExiste.id, {
+            workspaceId: workspaceDelVinculo,
+            ownerId: duenioDelVinculo,
+            origin: origen,
+          });
+          return { status: 'applied', version: row.version };
         }
 
         default:

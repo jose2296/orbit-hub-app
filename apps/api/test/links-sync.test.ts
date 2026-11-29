@@ -399,6 +399,51 @@ describe('un vinculo se escribe por el push', () => {
     expect(filas[0]?.id).toBe(primera.id);
   });
 
+  it('la carrera tambien unifica el origen: un reclamo manual gana sobre mention', async () => {
+    /*
+      El tercer camino del origen, y el que una respuesta a ciegas dejaba abierto:
+      el create concurrente relee la fila que gano y sigue por el manejo normal.
+      Si contestara solo con su version, un vinculo que el primer dispositivo creo
+      desde un chip quedaria `mention` aunque el segundo lo este creando a mano, y
+      la reconciliacion de la etapa 2 borraria ese reenlace manual. La fila se
+      reescribe, asi que la version que vuelve es la del bump y no la del ganador.
+    */
+    const { noteId, itemId, actor } = await notaYTarea();
+    const primera = await enlazarAplicado(actor, {
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+      origin: 'mention',
+    });
+
+    const buscar = vi
+      .spyOn(syncRepository, 'findLinkByPairKey')
+      .mockResolvedValueOnce(null);
+    try {
+      const segunda = await enlazar(actor, {
+        fromType: 'note',
+        fromId: noteId,
+        toType: 'list_item',
+        toId: itemId,
+        origin: 'manual',
+      });
+      expect(segunda.status).toBe('applied');
+      expect(segunda.version).toBe(primera.version + 1);
+    } finally {
+      buscar.mockRestore();
+    }
+
+    const [fila] = await filasDelPar({
+      fromType: 'note',
+      fromId: noteId,
+      toType: 'list_item',
+      toId: itemId,
+    });
+    expect(fila?.origin).toBe('manual');
+    expect(fila?.version).toBe(primera.version + 1);
+  });
+
   it('rechaza un vinculo entre dos espacios distintos', async () => {
     // Es la primera pregunta del spec, y la respuesta es que no: un vinculo
     // cruza entidades, no espacios. Si cruzara, cada uno de los dos espacios

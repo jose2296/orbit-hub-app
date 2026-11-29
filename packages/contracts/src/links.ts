@@ -56,9 +56,14 @@ const linkEndsShape = {
   origin: linkOriginSchema.default('manual'),
 };
 
+/** Dos ids que solo difieren en mayusculas son el mismo elemento. */
+function pointsAtItself(value: { fromId: string; toId: string }): boolean {
+  return value.fromId.toLowerCase() === value.toId.toLowerCase();
+}
+
 /** Un vinculo no apunta a su origen; la explicacion esta en `linkSchema`. */
 export const linkClaimSchema = z.object(linkEndsShape).refine(
-  (value) => value.fromId !== value.toId,
+  (value) => !pointsAtItself(value),
   {
     message: 'A link cannot point at itself',
     path: ['toId'],
@@ -81,9 +86,11 @@ export const linkSchema = syncableEntitySchema
    * una relacion que no existe, y el grafo que lo recorre tiene que llevar un
    * conjunto de visitados para no quedarse dando vueltas. El tipo de las dos
    * puntas puede coincidir --una nota enlazada a otra nota--, lo que no puede
-   * coincidir es el par.
+   * coincidir es el par. La comparacion ignora mayusculas: el id de un elemento
+   * es el mismo escrito `AA` que `aa`, y dos ids que solo difieren ahi pasan el
+   * contrato y mueren en el CHECK de la tabla con un mensaje del driver.
    */
-  .refine((value) => value.fromId !== value.toId, {
+  .refine((value) => !pointsAtItself(value), {
     message: 'A link cannot point at itself',
     path: ['toId'],
   })

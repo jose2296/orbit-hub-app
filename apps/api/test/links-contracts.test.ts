@@ -1,4 +1,4 @@
-import { linkSchema, mentionsOf, pairKeyOf } from '@orbit-hub/contracts';
+import { linkClaimSchema, linkSchema, mentionsOf, pairKeyOf } from '@orbit-hub/contracts';
 import { describe, expect, it } from 'vitest';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -51,6 +51,36 @@ describe('el contrato de un vínculo', () => {
 
   it('rechaza el mismo elemento en las dos puntas', () => {
     expect(() => linkSchema.parse({ ...base(), toType: 'note', toId: A })).toThrow();
+  });
+
+  /**
+   * El id de un elemento es insensible a mayusculas --Postgres guarda un `uuid`
+   * en minusculas--, asi que dos ids que solo difieren ahi son la misma punta.
+   * Comparar los strings crudos dejaba pasar el par y el rechazo llegaba del
+   * CHECK de la tabla, con el mensaje del driver en vez del del contrato.
+   */
+  it('rechaza un vinculo que apunta a si mismo con mayusculas distintas', () => {
+    const enMinusculas = 'abcdef01-2345-4678-8abc-abcdefabcdef';
+    const enMayusculas = enMinusculas.toUpperCase();
+
+    expect(() =>
+      linkSchema.parse({
+        ...base(),
+        fromType: 'note',
+        fromId: enMinusculas,
+        toType: 'note',
+        toId: enMayusculas,
+      }),
+    ).toThrow(/itself/i);
+
+    expect(() =>
+      linkClaimSchema.parse({
+        fromType: 'note',
+        fromId: enMinusculas,
+        toType: 'note',
+        toId: enMayusculas,
+      }),
+    ).toThrow(/itself/i);
   });
 
   it('rechaza un origin que no es mention ni manual', () => {
