@@ -114,8 +114,10 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
     for (const pieza of [
       "applyBookmarkFilters",
       "sortBookmarks",
-      "readShowDonePreference",
-      "saveShowDonePreference",
+      // La preferencia ahora es un trio (`pending | done | all`), y la pantalla
+      // sigue sin leerla ni escribirla: el cableado es del hook.
+      "readDoneFilter",
+      "saveDoneFilter",
       "readSortPreference",
       "saveSortPreference",
     ]) {
@@ -138,10 +140,13 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
   });
 
   it("el conteo visible es una franja condicionada sobre la lista", () => {
-    // Existe, se llama con su testID, **y solo se monta** con hechos ocultos y sin
-    // mostrarlos: sin la condicion, la franja le contaria lo que esconde a quien lo
-    // esta viendo, y ese numero no lo revisa nadie.
-    expect(pantalla).toMatch(/!showDone && ocultos > 0 \? \(\s*<BookmarkHiddenStrip/);
+    // Existe, se llama con su testID, **y solo se monta** en pendientes con hechos
+    // ocultos. La condicion sale ahora de `hayHechosOcultos`, la misma regla que
+    // el embudo y la hoja: escrita una vez no puede decir tres cosas distintas, y
+    // su test esta en `bookmark-preferences.test.ts`.
+    expect(pantalla).toMatch(
+      /hayHechosOcultos\(doneFilter, ocultos\) \? \(\s*<BookmarkHiddenStrip/,
+    );
     expect(pantalla).toMatch(
       /<BookmarkHiddenStrip[\s\S]*?onPress=\{\(\) => setFiltrosAbiertos\(true\)\}/,
     );
@@ -170,15 +175,25 @@ describe("el inbox esconde los hechos y ordena como la coleccion", () => {
   });
 
   it("con todo hecho y escondido, el vacio lo dice y ofrece verlo", () => {
+    // El boton del vacio pide "Hechos", que es el modo nuevo que muestra lo que
+    // la vista esconde. `bookmarks.showDone` era el nombre del interruptor viejo.
     expect(pantalla).toContain("bookmarksEmptyKind");
     expect(pantalla).toContain('t("bookmarks.allDone.title")');
     expect(pantalla).toContain('t("bookmarks.allDone.body")');
-    expect(pantalla).toContain('t("bookmarks.showDone")');
+    expect(pantalla).toContain('t("bookmarks.filterDone")');
+    // Y el tercer vacio, el del filtro de hechos sin hechos.
+    expect(pantalla).toContain('t("bookmarks.noDone.title")');
+    expect(pantalla).toContain('t("bookmarks.noDone.body")');
   });
 
-  it("la hoja compartida nombra la vista y sus tres ordenes", () => {
+  it("la hoja compartida nombra la vista, sus tres estados y sus tres ordenes", () => {
     expect(control).toContain("bookmarks.filters");
-    expect(control).toContain("bookmarks.showDone");
+    // El trio, con la opcion elegida marcada: el interruptor de dos estados se
+    // fue y con el la clave `bookmarks.showDone`.
+    expect(control).toContain("bookmarks.filterPending");
+    expect(control).toContain("bookmarks.filterDone");
+    expect(control).toContain("bookmarks.filterAll");
+    expect(control).not.toContain("bookmarks.showDone");
     expect(control).toContain("content.sort.title");
     expect(control).toContain("order.updated_desc");
     expect(control).toContain("order.manual");
@@ -226,6 +241,11 @@ describe("los strings nuevos estan en las dos lenguas", () => {
     "bookmarks.state.ready",
     "bookmarks.state.metadata_only",
     "bookmarks.state.failed",
+    "bookmarks.filterPending",
+    "bookmarks.filterDone",
+    "bookmarks.filterAll",
+    "bookmarks.noDone.title",
+    "bookmarks.noDone.body",
     "bookmarks.unclassifiedCount.one",
     "bookmarks.unclassifiedCount.other",
   ] as const;

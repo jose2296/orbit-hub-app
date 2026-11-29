@@ -8,6 +8,7 @@ import {
   readBookmarkFromRow,
   selectUnclassifiedBookmarks,
   sortBookmarks,
+  toCompletedFilter,
   withBookmarkDefaults,
 } from '../src/hooks/use-bookmarks';
 import type { CachedEntity } from '../src/lib/offline/local-store';
@@ -273,27 +274,92 @@ describe('estado y orden', () => {
 });
 
 describe('bookmarksEmptyKind', () => {
-  it('distingue "no hay nada" de "esta todo hecho"', () => {
-    expect(bookmarksEmptyKind(0, 0)).toBe('empty');
-    expect(bookmarksEmptyKind(0, 3)).toBe('all-done');
-    expect(bookmarksEmptyKind(2, 3)).toBe('none');
+  it('distingue "no hay nada" de "esta todo hecho", y del filtro de hechos vacio', () => {
+    /*
+      El filtro dejo de ser un booleano: `pending` esconde los hechos, `done`
+      esconde los pendientes y `all` no esconde nada. Cada modo tiene su vacio
+      verdadero, porque decir "no tenes nada" en una vista donde lo que falta es
+      justo lo que el filtro pide es borrar el trabajo de haber elegido el filtro.
+    */
+    // Pendientes: hay hechos escondidos, asi que la lista no esta vacía, esta terminada.
+    expect(bookmarksEmptyKind(0, 3, 'pending')).toBe('all-done');
+    // Hechos: no hay ninguno que mostrar, y eso no es "terminaste".
+    expect(bookmarksEmptyKind(0, 0, 'done')).toBe('none-done');
+    // Pendientes sin nada hecho: la lista esta de verdad vacía.
+    expect(bookmarksEmptyKind(0, 0, 'pending')).toBe('empty');
+    // Con filas a la vista no hay vacio que elegir.
+    expect(bookmarksEmptyKind(2, 0, 'all')).toBe('none');
+  });
+});
+
+describe('toCompletedFilter', () => {
+  it('traduce los tres modos, y "todo" no es lo mismo que "pendientes"', () => {
+    // El booleano viejo solo sabia decir "solo pendientes" o "sin opinion"; el
+    // trio agrega "solo hechos". Confundir `undefined` con `false` es lo que
+    // hacia que "Todo" se viera como "Pendientes".
+    expect(toCompletedFilter('pending')).toBe(false);
+    expect(toCompletedFilter('done')).toBe(true);
+    expect(toCompletedFilter('all')).toBeUndefined();
+  });
+});
+
+describe('un enlace hecho deja de esperar triage', () => {
+  const enLaBandeja: Bookmark[] = [
+    { ...BASE, id: 'pendiente', workspaceId: null, folderId: null, collectionId: null },
+    {
+      ...BASE,
+      id: 'hecho',
+      workspaceId: null,
+      folderId: null,
+      collectionId: null,
+      completed: true,
+    },
+  ];
+
+  it('la vista en pendientes lo esconde, y el badge no lo cuenta', () => {
+    // La lista del inbox usa `applyBookmarkFilters` con la traduccion del trio,
+    // y el badge usa `selectUnclassifiedBookmarks`: las dos tienen que coincidir
+    // en que lo hecho no es trabajo pendiente, o el numero pide atencion por una
+    // fila que la lista no muestra.
+    const visibles = applyBookmarkFilters(enLaBandeja, {
+      collectionId: 'unclassified',
+      completed: toCompletedFilter('pending'),
+    });
+    expect(visibles.map((b) => b.id)).toEqual(['pendiente']);
+    expect(selectUnclassifiedBookmarks(enLaBandeja).map((b) => b.id)).toEqual(['pendiente']);
+  });
+
+  it('el filtro en todo lo devuelve a la lista', () => {
+    const visibles = applyBookmarkFilters(enLaBandeja, {
+      collectionId: 'unclassified',
+      completed: toCompletedFilter('all'),
+    });
+    expect(visibles.map((b) => b.id)).toEqual(['pendiente', 'hecho']);
   });
 });
 
 describe('selectUnclassifiedBookmarks', () => {
-  it('cuenta solo vivos sin coleccion del espacio', () => {
+  it('cuenta solo vivos, sin coleccion, del espacio y pendientes', () => {
     const todos: Bookmark[] = [
       { ...BASE, id: 'libre', collectionId: null },
       { ...BASE, id: 'suelto', collectionId: null },
       { ...BASE, id: 'colocado', collectionId: 'c1' },
       { ...BASE, id: 'borrado', collectionId: null, deletedAt: '2026-02-01T00:00:00.000Z' },
+      {
+        ...BASE,
+        id: 'hecho',
+        collectionId: null,
+        folderId: null,
+        completed: true,
+      },
       { ...BASE, id: 'otro-espacio', workspaceId: 'w2', collectionId: null, folderId: null },
     ];
 
     const vivos = selectUnclassifiedBookmarks(todos, 'w1').map((b) => b.id);
 
-    // El colocado esta en una coleccion, el borrado es una tombstone y el de
-    // otro espacio no es de este: el badge que los cuente miente.
+    // El colocado esta en una coleccion, el borrado es una tombstone, el de
+    // otro espacio no es de este y el hecho ya no espera triage: el badge que
+    // los cuente miente por cualquiera de los cuatro.
     expect(vivos).toEqual(['libre', 'suelto']);
   });
 

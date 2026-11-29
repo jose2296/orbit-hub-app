@@ -19,6 +19,7 @@ import { useBookmarkView } from "@/hooks/use-bookmark-view";
 import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import { puedeEscribir } from "@/lib/bookmarks/writability";
 import { useTranslation } from "@/lib/i18n";
 import { entidadViva, handlersDeBookmark, menuCtxDeBookmark } from "@/lib/menus/bookmark";
@@ -128,8 +129,8 @@ export default function BookmarksListScreen() {
   const {
     visible: bookmarks,
     hiddenDone: ocultos,
-    showDone,
-    setShowDone,
+    doneFilter,
+    setDoneFilter,
     sort,
     setSort,
   } = useBookmarkView(todos);
@@ -150,22 +151,22 @@ export default function BookmarksListScreen() {
     conteo no se pierde: va en el nombre accesible del boton y, a la vista, en la
     franja sobre la lista.
 
-    Y las dependencias son las que el boton pinta —`showDone` decide si el numero
-    se dice, `ocultos` es el numero, y `t` lo escribe—: una lista corta dejaria el
-    header con el conteo de la vez anterior, justo despues de marcar un enlace. El
-    numero ya no se ve en la cabecera, pero sigue pintandose ahi: es lo que anuncia
-    el lector de pantalla, y eso tambien se queda viejo.
+    Y las dependencias son las que el boton pinta —`doneFilter` decide si el
+    numero se dice, `ocultos` es el numero, y `t` lo escribe—: una lista corta
+    dejaria el header con el conteo de la vez anterior, justo despues de marcar un
+    enlace. El numero ya no se ve en la cabecera, pero sigue pintandose ahi: es lo
+    que anuncia el lector de pantalla, y eso tambien se queda viejo.
   */
   useHeaderAction(
     () => (
       <BookmarkFilterButton
         testID="bookmarks-filter-button"
-        showDone={showDone}
+        doneFilter={doneFilter}
         hiddenDone={ocultos}
         onPress={() => setFiltrosAbiertos(true)}
       />
     ),
-    [t, ocultos, showDone],
+    [t, ocultos, doneFilter],
   );
 
   /*
@@ -185,12 +186,13 @@ export default function BookmarksListScreen() {
   if (isLoading) return <View style={{ flex: 1 }} />;
 
   /*
-    Que vacio toca: el de siempre cuando no hay nada guardado, y uno propio cuando
-    lo que hay esta todo hecho y escondido. La decision es la misma funcion pura de
-    la coleccion —"no tenes nada" y "terminaste" son contrarios— y por eso no hay
-    un ternario escrito dos veces.
+    Que vacio toca: el de siempre cuando no hay nada guardado, uno propio cuando
+    lo que hay esta todo hecho y escondido, y otro cuando el filtro pide hechos y
+    todavia no hay ninguno. La decision es la misma funcion pura de la coleccion
+    —los tres estados no son el mismo— y por eso no hay un ternario escrito dos
+    veces.
   */
-  const vacio = bookmarksEmptyKind(bookmarks.length, showDone ? 0 : ocultos);
+  const vacio = bookmarksEmptyKind(bookmarks.length, ocultos, doneFilter);
 
   return (
     <Screen width="reading">
@@ -203,7 +205,9 @@ export default function BookmarksListScreen() {
       ) : vacio === "all-done" ? (
         /*
           El segundo vacio, con el mismo verbo que la hoja: quien llega aca quiere
-          ver lo que termino, y el boton se lo muestra sin abrir la hoja.
+          ver lo que termino, y el boton se lo muestra sin abrir la hoja. "Hechos"
+          y no "Todo": los pendientes son justo lo que esta viendo como vacio, y
+          pedirlos cambiaria la vista a una lista que ya sabe que no tiene filas.
         */
         <EmptyState
           icon="checkmark-done-outline"
@@ -212,24 +216,36 @@ export default function BookmarksListScreen() {
           action={
             <Button
               testID="bookmarks-show-done-button"
-              label={t("bookmarks.showDone")}
+              label={t("bookmarks.filterDone")}
               variant="secondary"
               size="sm"
-              icon="eye-outline"
+              icon="checkmark-circle-outline"
               fullWidth={false}
-              onPress={() => setShowDone(true)}
+              onPress={() => setDoneFilter("done")}
             />
           }
+        />
+      ) : vacio === "none-done" ? (
+        /*
+          El tercero, y el que el interruptor viejo no podia dibujar: el filtro
+          pide hechos y todavia no hay ninguno. Decir "no tenes nada" seria mentir
+          sobre los pendientes que si existen, que es lo que el filtro esta
+          escondiendo a proposito.
+        */
+        <EmptyState
+          icon="checkmark-circle-outline"
+          title={t("bookmarks.noDone.title")}
+          description={t("bookmarks.noDone.body")}
         />
       ) : (
         <View style={{ gap: theme.spacing.xs }}>
           {/*
             El conteo visible, sobre la primera fila: la cabecera lo dejo de pintar
-            cuando el embudo paso a icono solo. Solo con hechos ocultos y sin
-            mostrarlos —el vacio de "todo leido" ya lo dice y ofrece lo mismo— y
+            cuando el embudo paso a icono solo. Solo en pendientes y con hechos
+            escondidos —el vacio de "todo leido" ya lo dice y ofrece lo mismo— y
             abre la misma hoja de filtros que el embudo.
           */}
-          {!showDone && ocultos > 0 ? (
+          {hayHechosOcultos(doneFilter, ocultos) ? (
             <BookmarkHiddenStrip
               testID="bookmarks-hidden-strip"
               hiddenDone={ocultos}
@@ -249,13 +265,15 @@ export default function BookmarksListScreen() {
               }
               onMenu={() => setMenuAbierto(bookmark)}
               /*
-                La fila no escribe: avisa que se pulso y la pantalla decide. Con los
-                hechos ocultos, el enlace sale de la lista en el siguiente render,
-                que es lo que dice "esto ya esta leido".
+                La fila no escribe: avisa que se pulso y la pantalla decide. Con la
+                vista en pendientes, el enlace sale de la lista en el siguiente
+                render, que es lo que dice "esto ya esta leido".
 
                 Y solo se ofrece si el enlace se puede escribir: un viewer veria la
                 casilla moverse y el servidor rechazaria la escritura en el proximo
-                push, que es el fallo mudo que la prioridad ya no tiene.
+                push, que es el fallo mudo que la prioridad ya no tiene. Un enlace
+                personal si se ofrece: sin espacio su rol no es un permiso, y el
+                servidor lo acepta porque solo llega a su dueno.
               */
               onToggleDone={
                 puedeEscribir(bookmark) ? () => void toggleBookmarkDone(bookmark) : undefined
@@ -272,8 +290,8 @@ export default function BookmarksListScreen() {
       <BookmarkViewSheet
         visible={filtrosAbiertos}
         onClose={() => setFiltrosAbiertos(false)}
-        showDone={showDone}
-        setShowDone={setShowDone}
+        doneFilter={doneFilter}
+        setDoneFilter={setDoneFilter}
         sort={sort}
         setSort={setSort}
         hiddenDone={ocultos}

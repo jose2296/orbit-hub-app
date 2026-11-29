@@ -4,7 +4,8 @@ import { Pressable, View } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetOptions } from "@/components/ui/sheet";
 import { AppText } from "@/components/ui/text";
-import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import type { BookmarkDoneFilter, BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import { hayHechosOcultos } from "@/lib/bookmarks/preferences";
 import type { Translate } from "@/lib/i18n";
 import { pluralKey, useTranslation } from "@/lib/i18n";
 import { useTheme } from "@/theme";
@@ -17,8 +18,9 @@ import { useTheme } from "@/theme";
  * ------------------------------------------------------------------
  *
  * Porque la coleccion y el inbox son la **misma** vista de enlaces: el mismo
- * filtro de hechos, los mismos tres criterios y la misma preferencia del aparato
- * (`useBookmarkView`). La hoja se escribio primero en la coleccion, y copiarla al
+ * filtro —pendientes, hechos o todo—, los mismos tres criterios y la misma
+ * preferencia del aparato (`useBookmarkView`). La hoja se escribio primero en la
+ * coleccion, y copiarla al
  * inbox habria dejado dos listas de opciones con las mismas palabras: el dia que
  * una aprenda una cuarta —o cambie el orden en que se leen— la otra se queda, y
  * nada lo canta porque las dos abren y las dos filtran.
@@ -56,16 +58,16 @@ import { useTheme } from "@/theme";
 /** La etiqueta del embudo: nombra la hoja, y cuenta lo que la vista esconde. */
 export function bookmarkFilterLabel(
   t: Translate,
-  showDone: boolean,
+  doneFilter: BookmarkDoneFilter,
   ocultos: number,
 ): string {
-  return !showDone && ocultos > 0
+  return hayHechosOcultos(doneFilter, ocultos)
     ? t(pluralKey("bookmarks.filtersHidden", ocultos), { count: ocultos })
     : t("bookmarks.filters");
 }
 
 export interface BookmarkFilterButtonProps {
-  showDone: boolean;
+  doneFilter: BookmarkDoneFilter;
   hiddenDone: number;
   onPress: () => void;
   testID: string;
@@ -81,7 +83,7 @@ export interface BookmarkFilterButtonProps {
  * necesita.
  */
 export function BookmarkFilterButton({
-  showDone,
+  doneFilter,
   hiddenDone,
   onPress,
   testID,
@@ -91,7 +93,7 @@ export function BookmarkFilterButton({
   return (
     <Button
       testID={testID}
-      label={bookmarkFilterLabel(t, showDone, hiddenDone)}
+      label={bookmarkFilterLabel(t, doneFilter, hiddenDone)}
       variant="ghost"
       size="sm"
       icon="funnel-outline"
@@ -112,7 +114,7 @@ export interface BookmarkHiddenStripProps {
  * La franja que dice cuantos enlaces esconde la vista, sobre la primera fila.
  *
  * Es el conteo **visible** que la cabecera ya no puede llevar, y hace lo que haria
- * el embudo: abre la hoja de filtros, que es donde se enciende "Mostrar hechos".
+ * el embudo: abre la hoja de filtros, que es donde se elige que se ve.
  *
  * Dice las mismas palabras que la descripcion de la hoja —`bookmarks.hiddenDone`,
  * "2 hechos ocultos"— y no un "2 ocultos" pelado: lo que se esconde es un hecho, y
@@ -170,11 +172,11 @@ export function BookmarkHiddenStrip({
 export interface BookmarkViewSheetProps {
   visible: boolean;
   onClose: () => void;
-  showDone: boolean;
-  setShowDone: (value: boolean) => void;
+  doneFilter: BookmarkDoneFilter;
+  setDoneFilter: (value: BookmarkDoneFilter) => void;
   sort: BookmarkSortMode;
   setSort: (value: BookmarkSortMode) => void;
-  /** Cuantos hechos esconde la vista: el numero de la fila y el de la etiqueta. */
+  /** Cuantos hechos hay: el numero de la fila y el de la etiqueta. */
   hiddenDone: number;
   /** Solo la coleccion: abre la hoja que reordena a mano. */
   onReorder?: () => void;
@@ -183,6 +185,12 @@ export interface BookmarkViewSheetProps {
 /**
  * La hoja con las dos preguntas de la vista: que se ve y en que orden.
  *
+ * Que se ve son **tres opciones excluyentes** —pendientes, hechos o todo— y no un
+ * interruptor: el interruptor solo sabia contestar "con hechos" o "sin hechos", y
+ * "solo hechos" era una vista que existia en los datos y no se podia pedir. La
+ * elegida se marca con `selected`, porque la hoja se queda abierta y sin la marca
+ * el estado solo viviria en la cabeza de quien acaba de pulsar.
+ *
  * El criterio de orden va como encabezado de una seccion y no como un tercer
  * modo de un boton de la cabecera: tres criterios en un icono no caben, y el
  * orden es una eleccion, no un estado que se alterna.
@@ -190,8 +198,8 @@ export interface BookmarkViewSheetProps {
 export function BookmarkViewSheet({
   visible,
   onClose,
-  showDone,
-  setShowDone,
+  doneFilter,
+  setDoneFilter,
   sort,
   setSort,
   hiddenDone,
@@ -205,15 +213,35 @@ export function BookmarkViewSheet({
       <SheetOptions
         options={[
           {
-            key: "hechos",
-            label: t("bookmarks.showDone"),
-            icon: "eye-outline",
-            selected: showDone,
+            key: "pending",
+            label: t("bookmarks.filterPending"),
+            icon: "ellipse-outline",
+            selected: doneFilter === "pending",
+            /*
+              El conteo de lo que la vista esconde solo dice algo en pendientes: en
+              hechos y en todo no hay nada escondido que contar. Va en la opcion y
+              no en una franja suelta porque aqui es donde se puede dejar de
+              esconder.
+            */
             description:
-              !showDone && hiddenDone > 0
+              hayHechosOcultos(doneFilter, hiddenDone)
                 ? t(pluralKey("bookmarks.hiddenDone", hiddenDone), { count: hiddenDone })
                 : undefined,
-            onPress: () => setShowDone(!showDone),
+            onPress: () => setDoneFilter("pending"),
+          },
+          {
+            key: "done",
+            label: t("bookmarks.filterDone"),
+            icon: "checkmark-circle-outline",
+            selected: doneFilter === "done",
+            onPress: () => setDoneFilter("done"),
+          },
+          {
+            key: "all",
+            label: t("bookmarks.filterAll"),
+            icon: "albums-outline",
+            selected: doneFilter === "all",
+            onPress: () => setDoneFilter("all"),
           },
         ]}
       />

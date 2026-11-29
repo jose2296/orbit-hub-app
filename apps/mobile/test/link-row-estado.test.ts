@@ -62,4 +62,34 @@ describe('la fila de enlace muestra estado y prioridad', () => {
   it('sin `onToggleDone` no se dibuja el control', () => {
     expect(codigo).toMatch(/\{onToggleDone \? \(/);
   });
+
+  it('deslizar la fila la marca, como en la lista de tareas', () => {
+    /*
+      `SwipeRow.leftAction` es el gesto que ya usa `TaskRow`: arrastrar a la
+      derecha marca (o desmarca) y a la izquierda abre el menu. Sin `leftAction`,
+      el unico camino para marcar era la casilla, y en un movil eso es punteria:
+      el gesto es el que se usa con una mano y sin mirar.
+
+      Se afirma **el bloque de `leftAction`**, no la etiqueta entera: el panel
+      derecho tambien lleva un `onPress`, y un guard sobre todo el `<SwipeRow>`
+      se satisfaria con el menu de opciones aunque el gesto de marcar hubiera
+      desaparecido. Y `releaseLabel` se afirma aparte, porque sin el el panel se
+      queda sin la palabra que dice que soltar completa la accion.
+    */
+    const swipe = codigo.match(/<SwipeRow\b([\s\S]*?)>/)?.[1] ?? '';
+
+    expect(swipe, 'el `SwipeRow` cambio de forma').not.toBe('');
+    expect(swipe).toContain('releaseLabel={t("swipe.release")}');
+
+    const izquierda = codigo.match(/leftAction=\{([\s\S]*?)\n\s*actions=\{/)?.[1] ?? '';
+
+    expect(izquierda, 'el `leftAction` cambio de forma o desaparecio').not.toBe('');
+    expect(izquierda).toMatch(/key: "toggle"/);
+    expect(izquierda).toMatch(
+      /bookmark\.completed\s*\?\s*t\("swipe\.undone"\)\s*:\s*t\("swipe\.done"\)/,
+    );
+    expect(izquierda).toMatch(/onPress:\s*onToggleDone/);
+    // La accion de la izquierda no abre el menu: ese es el panel derecho.
+    expect(izquierda).not.toContain('onMenu');
+  });
 });

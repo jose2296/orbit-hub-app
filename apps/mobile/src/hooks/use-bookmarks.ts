@@ -2,7 +2,7 @@ import type { Bookmark } from "@orbit-hub/contracts";
 import { prioritySchema } from "@orbit-hub/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { BookmarkSortMode } from "@/lib/bookmarks/preferences";
+import type { BookmarkSortMode, BookmarkDoneFilter } from "@/lib/bookmarks/preferences";
 import { PRIORITY_RANK } from "@/lib/lists/item-presentation";
 import { getLocalStoreReady, subscribeToLocalStore } from "@/lib/offline";
 import type { CachedEntity } from "@/lib/offline";
@@ -109,6 +109,25 @@ export interface BookmarkFilters {
 }
 
 /**
+ * El filtro de la vista, en el parametro que entiende `applyBookmarkFilters`.
+ *
+ * `pending` pide los no hechos, `done` los hechos y `all` no tiene opinion —
+ * `undefined`, que no es lo mismo que `false`: confundirlos hacia que "todo" se
+ * viera como "pendientes", que es el fallo que esta traduccion evita.
+ *
+ * Vive aqui, junto a `applyBookmarkFilters`, y no en el hook: es la unica
+ * frontera entre una preferencia de la vista y una consulta, y una copia dentro
+ * de cada pantalla seria otra respuesta a la misma pregunta.
+ */
+export function toCompletedFilter(
+  doneFilter: BookmarkDoneFilter,
+): boolean | undefined {
+  if (doneFilter === "pending") return false;
+  if (doneFilter === "done") return true;
+  return undefined;
+}
+
+/**
  * Que bookmarks pide una pantalla.
  *
  * Exportada y pura porque "sin opinion sobre la coleccion" y "sin coleccion"
@@ -195,18 +214,26 @@ export function sortBookmarks(
 /**
  * Que vacio toca, cuando no se ve ningun enlace.
  *
- * Existe porque "no hay nada" y "esta todo hecho" son dos estados distintos y
- * solo uno de ellos es el final de la lista: reusar el mismo vacio convierte
- * "terminaste" en "no tenes nada", que es exactamente lo contrario. La pantalla
- * le pasa lo que ve y lo que esta escondiendo; el criterio vive aca, en una
- * funcion pura, para que se pueda comprobar sin montar nada.
+ * Existe porque "no hay nada", "esta todo hecho" y "el filtro de hechos no
+ * encuentra nada" son tres estados distintos y solo uno de ellos es el final de
+ * la lista: reusar el mismo vacio convierte "terminaste" en "no tenes nada", que
+ * es exactamente lo contrario. La pantalla le pasa lo que ve, cuantos hechos hay
+ * y que filtro esta activo; el criterio vive aca, en una funcion pura, para que
+ * se pueda comprobar sin montar nada.
+ *
+ * `doneFilter` importa porque el mismo `visibleCount === 0` significa cosas
+ * distintas segun lo que se este pidiendo: en `pending` es "terminaste", en
+ * `done` es "todavia no marcaste ninguno" y en `all` es "no hay nada".
  */
 export function bookmarksEmptyKind(
   visibleCount: number,
   hiddenDoneCount: number,
-): "none" | "empty" | "all-done" {
+  doneFilter: BookmarkDoneFilter,
+): "none" | "empty" | "all-done" | "none-done" {
   if (visibleCount > 0) return "none";
-  return hiddenDoneCount > 0 ? "all-done" : "empty";
+  if (doneFilter === "done") return "none-done";
+  if (doneFilter === "pending" && hiddenDoneCount > 0) return "all-done";
+  return "empty";
 }
 
 export function useBookmarks(filters: BookmarkFilters = {}) {
@@ -274,7 +301,14 @@ export function useBookmark(bookmarkId: string | null) {
 }
 
 /**
- * Los sin-clasificar de un espacio: vivos y sin coleccion.
+ * Los sin-clasificar de un espacio: vivos, sin coleccion y **sin leer**.
+ *
+ * Un enlace ya leido no necesita triage: el inbox es una bandeja de lo que falta
+ * decidir, y dejar ahi lo hecho convierte la bandeja en un archivo que se mira
+ * cada vez. La vista puede ensenarlos igual —el filtro "Todo" de la pantalla—,
+ * pero el numero del badge cuenta lo que queda por clasificar. **El subtitulo de
+ * la seccion no**: cuenta las filas que la vista pinta, sea cual sea el filtro, y
+ * por eso son dos numeros distintos a proposito.
  *
  * Funcion pura y no un metodo del hook, porque un hook no se prueba sin
  * React y esta regla si se puede comprobar sin el. El hook la usa para el
@@ -291,16 +325,26 @@ export function selectUnclassifiedBookmarks(
     // eslint-disable-next-line eqeqeq
     if (bookmark.collectionId != null) return false;
     if (bookmark.deletedAt !== null) return false;
+    // Lo hecho no es una tarea pendiente de clasificar.
+    if (bookmark.completed) return false;
     return true;
   });
 }
 
 /**
- * Cuantos sin-clasificar tiene un espacio, para el badge del drawer.
+ * Cuantos sin-clasificar **pendientes** tiene un espacio, para el badge del drawer.
  *
  * Una lectura cacheada, sin red, con live-update. Sin endpoint de conteo en
  * servidor a proposito: un round-trip por render del drawer se queda rancio
  * offline, que es justo cuando el badge mas importa.
+ *
+ * Cuenta lo mismo que `selectUnclassifiedBookmarks`, que es de donde sale: un
+ * enlace ya marcado como leido sigue existiendo, pero no es trabajo pendiente y
+ * no debe sostener un badge que pide atencion.
+ *
+ * **No es el numero del subtitulo del inbox.** Ese cuenta las filas visibles con
+ * el filtro actual (`visible.length`), porque en "Todo" o en "Hechos" tiene que
+ * coincidir con lo que se pinta; este contesta cuanto triage queda.
  */
 export function useUnclassifiedCount(workspaceId?: string): number {
   const [count, setCount] = useState(0);

@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { dictionaries } from "@/lib/i18n/dictionaries";
 
+import { sinComentarios } from "./menus-test-helpers";
+
 const RAIZ = join(process.cwd(), "src");
 
 function fuente(ruta: string): string {
@@ -34,10 +36,20 @@ describe("el inbox es una vista agrupada por espacio", () => {
     expect(llamada?.[0]).not.toContain("workspaceId");
   });
 
-  it("el contador sale de la misma fuente que el badge del drawer", () => {
-    // El drawer cuenta con `useUnclassifiedCount()` sin argumento; si esta
-    // pantalla contara de otra forma, los dos numeros difieren.
-    expect(pantalla).toContain("useUnclassifiedCount()");
+  it("el subtitulo cuenta las filas visibles, y no el badge del drawer", () => {
+    // El badge del drawer cuenta pendientes (`useUnclassifiedCount`); el
+    // subtitulo de la seccion tiene que acompanar a lo que la lista pinta, o en
+    // "Todo" diria una sobre tres filas. Son dos preguntas distintas y la
+    // distincion esta escrita donde se produce cada numero. La paridad entre
+    // subtitulo y filas la fija `unclassified-screen.test.ts`.
+    //
+    // Se lee sin comentarios: la prosa de la pantalla nombra el badge, y un
+    // `not.toContain` sobre el fuente crudo se satisfaceria al reves.
+    const codigo = sinComentarios(pantalla);
+
+    expect(codigo).not.toContain("useUnclassifiedCount");
+    expect(codigo).toMatch(/bookmarks\.unclassifiedCount", visible\.length/);
+    expect(codigo).toMatch(/count: visible\.length/);
   });
 
   it("agrupa por espacio sin reordenar", () => {
@@ -62,6 +74,55 @@ describe("el inbox es una vista agrupada por espacio", () => {
     expect(pantalla).toContain("handlersDeBookmark");
     expect(pantalla).toContain("setMenuAbierto");
     expect(pantalla).toContain("inbox-menu-");
+  });
+
+  it("una fila del inbox se puede marcar, con la casilla y con el swipe", () => {
+    /*
+      ------------------------------------------------------------------
+      POR QUE ESTE GUARD EXISTE
+      ------------------------------------------------------------------
+
+      El inbox es donde viven los enlaces personales —los que no tienen espacio
+      ni coleccion— y era la unica de las tres pantallas que monta `LinkRow` sin
+      pasarle `onToggleDone`. Con esa prop ausente, `LinkRow` no dibuja ni la
+      casilla ni el `leftAction` del swipe: arreglar `puedeEscribir` no cambiaba
+      nada aqui, porque la fila no preguntaba si se podia escribir.
+
+      La guarda es la misma que en la lista y en la coleccion, y por el mismo
+      motivo: un viewer no recibe un control cuya escritura el servidor rechaza
+      al sincronizar. Un enlace sin espacio si, porque solo llega a su dueno y el
+      servidor lo acepta por `assertOwnsUnassigned`.
+    */
+    expect(pantalla).toContain("onToggleDone");
+    expect(pantalla).toMatch(/onToggleDone=\{\s*puedeEscribir\(bookmark\) \?/);
+    expect(pantalla).toContain("toggleBookmarkDone(bookmark)");
+    expect(pantalla).toMatch(
+      /import \{ toggleBookmarkDone \} from "@\/lib\/bookmarks\/actions"/,
+    );
+    expect(pantalla).toMatch(
+      /import \{ puedeEscribir \} from "@\/lib\/bookmarks\/writability"/,
+    );
+  });
+
+  it("la bandeja aplica la misma vista que la lista y la coleccion", () => {
+    /*
+      Marcar no sacaba la fila del inbox porque esta pantalla no aplicaba la
+      preferencia de la vista: pintaba la lista entera. Ahora usa el mismo hook,
+      el mismo embudo, la misma franja y la misma hoja, y por eso la fila hecha
+      desaparece en pendientes y vuelve con "Todo".
+
+      Se lee **sin comentarios**: este archivo explica el cambio, y un guard que
+      se satisface con su propia prosa no comprueba nada.
+    */
+    const codigo = sinComentarios(pantalla);
+
+    expect(codigo).toMatch(/useBookmarkView\(todos\)/);
+    expect(codigo).toContain("<BookmarkFilterButton");
+    expect(codigo).toContain("<BookmarkHiddenStrip");
+    expect(codigo).toContain("<BookmarkViewSheet");
+    expect(codigo).toMatch(/hayHechosOcultos\(doneFilter, ocultos\)/);
+    // Y no compone el filtro por su cuenta: esa es la copia que se desincroniza.
+    expect(codigo).not.toContain("applyBookmarkFilters");
   });
 
   it("el vacio tiene copy propio", () => {
