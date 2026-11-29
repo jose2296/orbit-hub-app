@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import type { AccessibilityActionEvent } from "react-native";
 
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,13 @@ import { AppText } from "@/components/ui/text";
 import { useLinks } from "@/hooks/use-links";
 import { useTranslation } from "@/lib/i18n";
 import { LINK_TYPE_KEY } from "@/lib/links/labels";
-import { canUnlink, endKey, type LinkedRow, type LinkEnd } from "@/lib/links/panel";
+import {
+  canUnlink,
+  chipActions,
+  endKey,
+  type LinkedRow,
+  type LinkEnd,
+} from "@/lib/links/panel";
 import { LINK_TYPE_EMOJI, type LinkRecord } from "@/lib/links/records";
 import { useTheme } from "@/theme";
 
@@ -364,12 +371,25 @@ function LinkChip({
         ? t("links.unlinkHint")
         : undefined;
 
+  /*
+    Y ademas del gesto, una **accion en el arbol**: la pulsacion larga no existe
+    para quien usa un lector de pantalla, y sin esto ese chip no se puede
+    desenlazar de ninguna manera. Sale de `chipActions`, que la ofrece donde
+    `canUnlink` dice que se puede, asi que el limite del vinculo de mencion vale
+    por las dos puertas.
+  */
+  const acciones = chipActions(row.origin, t("links.unlink"));
+
   return (
     <Pressable
       testID={`link-chip-${row.target.type}-${row.target.id}`}
       accessibilityRole="button"
       accessibilityLabel={deMencion ? `${etiqueta}. ${t("links.fromMention")}` : etiqueta}
       accessibilityHint={aviso}
+      accessibilityActions={acciones}
+      onAccessibilityAction={(event: AccessibilityActionEvent) => {
+        if (event.nativeEvent.actionName === "unlink") onUnlink?.();
+      }}
       onPress={onPress}
       onLongPress={onUnlink}
       style={({ pressed }) => ({

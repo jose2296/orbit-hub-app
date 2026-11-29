@@ -330,6 +330,85 @@ describe('reconcileLinks', () => {
   });
 });
 
+describe('reconcileLinks con bajas pendientes', () => {
+  /*
+    La ventana que la cache sola no cierra: quitar una mencion encola la baja, y
+    volver a ponerla antes de sincronizar deja la fila de la cache **viva** con
+    una baja en camino. Mirar solo la cache contestaria "ya existe" y el borrado
+    seguiria en la cola: el vinculo desaparece del servidor y del panel hasta que
+    el documento cambie otra vez.
+  */
+  const parLista = par('note', NOTA, 'list', LISTA);
+
+  function bajaEncolada(entityId: string, operationId = 'op-baja') {
+    return { operationId, entityId };
+  }
+
+  it('retira la baja encolada cuando la mencion sigue pidiendo el vinculo', () => {
+    const viva = fila({ id: parLista });
+
+    const { create, remove, cancel } = reconcileLinks(
+      NOTA,
+      [viva],
+      [],
+      linksForMentions(NOTA, mencion('list', LISTA)),
+      [bajaEncolada(parLista)],
+    );
+
+    expect(cancel).toEqual(['op-baja']);
+    // La fila existe en el servidor: no se vuelve a crear.
+    expect(create).toEqual([]);
+    // Y no se encola una segunda baja de una fila que se queda.
+    expect(remove).toEqual([]);
+  });
+
+  it('si la fila ya no esta viva, retira la baja y encola un alta para revivirla', () => {
+    // El caso simetrico: la cache ya tiene la lapida (o la fila no llego), asi
+    // que el par no esta vivo y el servidor tiene la fila borrada. El alta con
+    // el id derivado es lo que la revive; retirar la baja solo no basta.
+    const { create, cancel } = reconcileLinks(
+      NOTA,
+      [],
+      [],
+      linksForMentions(NOTA, mencion('list', LISTA)),
+      [bajaEncolada(parLista)],
+    );
+
+    expect(cancel).toEqual(['op-baja']);
+    expect(create.map((link) => link.id)).toEqual([parLista]);
+  });
+
+  it('no encola una segunda baja de una fila que ya tiene una pendiente', () => {
+    const viva = fila({ id: parLista });
+
+    const { create, remove, cancel } = reconcileLinks(
+      NOTA,
+      [viva],
+      [],
+      linksForMentions(NOTA, '<p>sin chips</p>'),
+      [bajaEncolada(parLista)],
+    );
+
+    expect(remove).toEqual([]);
+    expect(create).toEqual([]);
+    expect(cancel).toEqual([]);
+  });
+
+  it('deja en paz la baja de un vinculo que no es de esta nota', () => {
+    const deOtraNota = fila({ id: par('note', OTRA_NOTA, 'list', LISTA), fromId: OTRA_NOTA });
+
+    const { cancel } = reconcileLinks(
+      NOTA,
+      [],
+      [],
+      linksForMentions(NOTA, mencion('list', LISTA)),
+      [bajaEncolada(deOtraNota.id)],
+    );
+
+    expect(cancel).toEqual([]);
+  });
+});
+
 /** Una fila cacheada tal como la devuelve el store. */
 function cacheada(link: Link): CachedEntity {
   return {
@@ -484,6 +563,86 @@ describe('saveNoteAction engancha la reconciliacion', () => {
     expect(outbox.filter((op) => op.entity === 'link')).toEqual([]);
     // Y no se encola un delete: la baja es retirar la operacion, no mandar la
     // muerte de una fila que el servidor nunca tuvo.
+    expect(
+      falsoEnqueue.mock.calls
+        .map(([input]) => input as Record<string, unknown>)
+        .filter((input) => input['entity'] === 'link' && input['kind'] === 'delete'),
+    ).toEqual([]);
+  });
+
+  it('quitar y volver a poner la mencion antes de sincronizar no pierde el vinculo', async () => {
+    // La secuencia del defecto: el vinculo esta sincronizado, se quita la
+    // mencion y se guarda (queda una baja en la cola), y se vuelve a poner y se
+    // guarda antes de que la cola salga. La fila de la cache sigue viva, asi que
+    // la reconciliacion no encolaba nada y la baja seguia en camino.
+    const vivo = fila({ id: par('note', NOTA, 'list', LISTA) });
+    falsoList.mockResolvedValue([cacheada(vivo)]);
+    outbox.push({
+      operationId: 'op-baja',
+      clientId: 'test',
+      kind: 'delete',
+      entity: 'link',
+      entityId: vivo.id,
+      baseVersion: vivo.version,
+      payload: null,
+      createdAt: '2026-01-03T00:00:00.000Z',
+      attempts: 0,
+      lastAttemptAt: null,
+      lastError: null,
+    });
+
+    await saveNoteAction(NOTA, { document: mencion('list', LISTA) });
+
+    expect(falsoRemove).toHaveBeenCalledWith('op-baja');
+    expect(outbox.filter((operacion) => operacion.entity === 'link')).toEqual([]);
+    expect(createsDeVinculo()).toHaveLength(0);
+  });
+
+  it('con la fila ya no viva, la vuelta de la mencion revive el vinculo con un alta', async () => {
+    // El simetrico: la cache no tiene la fila (lapida o nunca llego) y hay una
+    // baja en la cola. Retirar la baja no revive nada por si solo; el alta con
+    // el id derivado es la que el servidor aplica sobre la fila con lapida.
+    falsoList.mockResolvedValue([]);
+    outbox.push({
+      operationId: 'op-baja',
+      clientId: 'test',
+      kind: 'delete',
+      entity: 'link',
+      entityId: par('note', NOTA, 'list', LISTA),
+      baseVersion: 1,
+      payload: null,
+      createdAt: '2026-01-03T00:00:00.000Z',
+      attempts: 0,
+      lastAttemptAt: null,
+      lastError: null,
+    });
+
+    await saveNoteAction(NOTA, { document: mencion('list', LISTA) });
+
+    expect(falsoRemove).toHaveBeenCalledWith('op-baja');
+    expect(createsDeVinculo()).toHaveLength(1);
+  });
+
+  it('quitar la mencion dos veces antes de sincronizar deja una sola baja', async () => {
+    const vivo = fila({ id: par('note', NOTA, 'list', LISTA) });
+    falsoList.mockResolvedValue([cacheada(vivo)]);
+    outbox.push({
+      operationId: 'op-baja',
+      clientId: 'test',
+      kind: 'delete',
+      entity: 'link',
+      entityId: vivo.id,
+      baseVersion: vivo.version,
+      payload: null,
+      createdAt: '2026-01-03T00:00:00.000Z',
+      attempts: 0,
+      lastAttemptAt: null,
+      lastError: null,
+    });
+
+    await saveNoteAction(NOTA, { document: '<p>sin chips</p>' });
+
+    expect(outbox.filter((operacion) => operacion.entity === 'link')).toHaveLength(1);
     expect(
       falsoEnqueue.mock.calls
         .map(([input]) => input as Record<string, unknown>)

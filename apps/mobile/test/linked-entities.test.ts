@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CachedEntity } from "../src/lib/offline/local-store";
 import { sinComentarios } from "./menus-test-helpers";
-import { canUnlink, linkedRowsFor } from "../src/lib/links/panel";
+import { canUnlink, chipActions, linkedRowsFor } from "../src/lib/links/panel";
 import { linkFromRow } from "../src/lib/links/record";
 import { linkPickerRows } from "../src/lib/links/picker";
 import type { LinkRecord } from "../src/lib/links/records";
@@ -218,6 +218,18 @@ describe("canUnlink", () => {
   });
 });
 
+describe("chipActions", () => {
+  it("ofrece desenlazar solo cuando la fila se puede desenlazar", () => {
+    // La pulsacion larga no existe para quien usa un lector de pantalla: sin una
+    // accion en el arbol, ese chip no se puede desenlazar de ninguna manera. La
+    // accion se ofrece exactamente donde `canUnlink` dice que se puede.
+    expect(chipActions("manual", "Desenlazar")).toEqual([
+      { name: "unlink", label: "Desenlazar" },
+    ]);
+    expect(chipActions("mention", "Desenlazar")).toEqual([]);
+  });
+});
+
 describe("linkFromRow", () => {
   it("lee un create recien encolado, que no tiene espacio ni dueno todavia", () => {
     const enlace = linkFromRow(
@@ -393,5 +405,15 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
 
   it("la seccion marca lo que viene de una mencion", () => {
     expect(leer("components/links/linked-entities-section.tsx")).toContain("links.fromMention");
+  });
+
+  it("el chip cablea la accion de desenlazar en el arbol de accesibilidad", () => {
+    // La decision pura (`chipActions`) no basta: si el chip no la pasa al
+    // `Pressable` ni atiende la accion, es una funcion que nadie llama y el
+    // lector de pantalla sigue sin poder desenlazar.
+    const chip = sinComentarios(leer("components/links/linked-entities-section.tsx"));
+
+    expect(chip).toContain("accessibilityActions={acciones}");
+    expect(chip).toContain('actionName === "unlink"');
   });
 });
