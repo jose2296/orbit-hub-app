@@ -134,7 +134,16 @@ async function reconcileNoteLinks(noteId: string, document: string): Promise<voi
   const store = await getLocalStoreReady();
 
   const links: Link[] = [];
-  for (const row of await store.listCached("link")) {
+  /*
+    Con las lapidas, y no solo las vivas.
+
+    Una fila con lapida dice **quien la borro**: si es `origin = 'manual'`, la
+    desenlazo una persona desde el panel, y esa decision gana sobre el chip que
+    sigue escrito en el texto —las dos comparten el id derivado de la pareja, asi
+    que sin el origen delante una mencion cancelaba un desenlazar explicito—. Sin
+    las lapidas, `reconcileLinks` no puede distinguir las dos bajas.
+  */
+  for (const row of await store.listCached("link", { includeDeleted: true })) {
     try {
       links.push(readRecord<Link>(row));
     } catch {

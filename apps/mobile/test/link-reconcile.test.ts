@@ -394,6 +394,48 @@ describe('reconcileLinks con bajas pendientes', () => {
     expect(cancel).toEqual([]);
   });
 
+  it('no retira la baja de un vinculo manual: desenlazarlo fue una decision', () => {
+    // El manual y la mencion del mismo par comparten el id derivado, asi que la
+    // regla por id sola deshacia un desenlazar explicito: la persona quita el
+    // chip manual, y el proximo guardado de la nota cancelaba esa baja.
+    const manualMuerto = fila({
+      id: parLista,
+      origin: 'manual',
+      deletedAt: '2026-01-03T00:00:00.000Z',
+    });
+
+    const { create, cancel } = reconcileLinks(
+      NOTA,
+      [manualMuerto],
+      [],
+      linksForMentions(NOTA, mencion('list', LISTA)),
+      [bajaEncolada(parLista)],
+    );
+
+    expect(cancel).toEqual([]);
+    // Y tampoco se crea: la pareja esta decidida por la persona, y el alta con el
+    // id derivado resucitaria justo la fila que acaba de desenlazar.
+    expect(create).toEqual([]);
+  });
+
+  it('una lapida de mencion no manda: la mencion que sigue escrita la revive', () => {
+    const mencionMuerta = fila({
+      id: parLista,
+      deletedAt: '2026-01-03T00:00:00.000Z',
+    });
+
+    const { create, cancel } = reconcileLinks(
+      NOTA,
+      [mencionMuerta],
+      [],
+      linksForMentions(NOTA, mencion('list', LISTA)),
+      [bajaEncolada(parLista)],
+    );
+
+    expect(cancel).toEqual(['op-baja']);
+    expect(create.map((link) => link.id)).toEqual([parLista]);
+  });
+
   it('deja en paz la baja de un vinculo que no es de esta nota', () => {
     const deOtraNota = fila({ id: par('note', OTRA_NOTA, 'list', LISTA), fromId: OTRA_NOTA });
 
@@ -621,6 +663,46 @@ describe('saveNoteAction engancha la reconciliacion', () => {
 
     expect(falsoRemove).toHaveBeenCalledWith('op-baja');
     expect(createsDeVinculo()).toHaveLength(1);
+  });
+
+  it('desenlazar a mano no se deshace por guardar la nota que menciona el destino', async () => {
+    // El defecto de la revision: el chip manual y la mencion del mismo par
+    // comparten el id derivado, asi que cancelar por id solo deshacia un
+    // desenlazar explicito en cuanto la nota se guardaba. La lapida manual gana:
+    // la baja sigue en la cola y no se encola un alta que la resucite.
+    const manualMuerto = fila({
+      id: par('note', NOTA, 'list', LISTA),
+      origin: 'manual',
+      deletedAt: '2026-01-03T00:00:00.000Z',
+    });
+    falsoList.mockResolvedValue([
+      {
+        ...cacheada(manualMuerto),
+        deletedAt: manualMuerto.deletedAt,
+      },
+    ]);
+    outbox.push({
+      operationId: 'op-baja-manual',
+      clientId: 'test',
+      kind: 'delete',
+      entity: 'link',
+      entityId: manualMuerto.id,
+      baseVersion: 0,
+      payload: null,
+      createdAt: '2026-01-03T00:00:00.000Z',
+      attempts: 0,
+      lastAttemptAt: null,
+      lastError: null,
+    });
+
+    await saveNoteAction(NOTA, { document: mencion('list', LISTA) });
+
+    // La lectura de la cache tiene que pedir tambien las lapidas: sin ellas no
+    // hay forma de saber que la baja era de un vinculo manual.
+    expect(falsoList).toHaveBeenCalledWith('link', { includeDeleted: true });
+    expect(falsoRemove).not.toHaveBeenCalled();
+    expect(outbox.filter((operacion) => operacion.entity === 'link')).toHaveLength(1);
+    expect(createsDeVinculo()).toHaveLength(0);
   });
 
   it('quitar la mencion dos veces antes de sincronizar deja una sola baja', async () => {

@@ -411,8 +411,22 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
     // La decision pura (`chipActions`) no basta: si el chip no la pasa al
     // `Pressable` ni atiende la accion, es una funcion que nadie llama y el
     // lector de pantalla sigue sin poder desenlazar.
-    const chip = sinComentarios(leer("components/links/linked-entities-section.tsx"));
+    //
+    // Y se mira **el elemento del chip** y no el archivo entero: con el archivo,
+    // un segundo chip sin cablear pasaba el guard porque las dos cadenas ya
+    // estaban en otro sitio. Se corta desde el calculo de las acciones hasta el
+    // cierre del `Pressable` que las usa.
+    const fuente = sinComentarios(leer("components/links/linked-entities-section.tsx"));
+    const desde = fuente.indexOf("const acciones = chipActions(");
+    expect(desde, "el chip no calcula sus acciones").toBeGreaterThanOrEqual(0);
 
+    const abre = fuente.indexOf("<Pressable", desde);
+    const cierra = fuente.indexOf("</Pressable>", abre);
+    expect(cierra, "el chip no cierra su Pressable").toBeGreaterThan(abre);
+
+    const chip = fuente.slice(abre, cierra);
+    // Que el bloque sea de verdad el chip y no otro `Pressable` cualquiera.
+    expect(chip).toContain("link-chip-");
     expect(chip).toContain("accessibilityActions={acciones}");
     expect(chip).toContain('actionName === "unlink"');
   });
