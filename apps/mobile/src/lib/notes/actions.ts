@@ -1,10 +1,17 @@
 import * as Crypto from "expo-crypto";
 
-import type { IconRef } from "@orbit-hub/contracts";
+import type { IconRef, Link } from "@orbit-hub/contracts";
 import { noteDocumentToPlainText } from "@orbit-hub/contracts";
 
+import { linksForMentions, reconcileLinks } from "@/lib/links/reconcile";
+import {
+  enqueueOperation,
+  getLocalStoreReady,
+  localUpdate,
+  readRecord,
+} from "@/lib/offline";
+
 import { newNote } from "./note-record";
-import { enqueueOperation, getLocalStoreReady, localUpdate } from "@/lib/offline";
 
 /**
  * Writing a note.
@@ -90,6 +97,66 @@ export async function saveNoteAction(noteId: string, changes: NoteChanges): Prom
     payload: values,
     base,
   });
+
+  // Los vinculos que salen de los chips del documento se reconcilian aca y solo
+  // aca: el documento es la unica fuente de una mencion, y cualquier otro
+  // guardado (el titulo, la carpeta) no puede cambiar lo que el texto dice.
+  if (changes.document !== undefined) {
+    await reconcileNoteLinks(noteId, changes.document);
+  }
+}
+
+/**
+ * Ajusta los vinculos derivados de una nota a lo que su documento pide.
+ *
+ * Lee la cache y no la API: esto corre en cada guardado y tiene que funcionar sin
+ * conectividad. Solo mira las filas cuyo extremo de origen es esta nota, porque
+ * un vinculo `origin = 'mention'` lo produjo el documento de **su** nota: el que
+ * apunta a esta nota desde otra lo creo aquella, y borrarlo aca seria borrar un
+ * chip que sigue escrito en otro sitio.
+ *
+ * Las altas se encolan como create y las bajas como delete, en el mismo outbox
+ * que la nota. El servidor unifica el origen, asi que un vinculo manual sobre el
+ * que ya existe no se vuelve a crear ni se pierde.
+ */
+async function reconcileNoteLinks(noteId: string, document: string): Promise<void> {
+  const store = await getLocalStoreReady();
+  const rows = await store.listCached("link");
+
+  const existing = rows
+    .map((row) => readRecord<Link>(row))
+    .filter(
+      (link) =>
+        link.fromType === "note" &&
+        link.fromId.toLowerCase() === noteId.toLowerCase(),
+    );
+
+  const { create, remove } = reconcileLinks(existing, linksForMentions(noteId, document));
+
+  for (const link of create) {
+    await enqueueOperation({
+      kind: "create",
+      entity: "link",
+      entityId: link.id,
+      baseVersion: 0,
+      payload: {
+        fromType: link.fromType,
+        fromId: link.fromId,
+        toType: link.toType,
+        toId: link.toId,
+        origin: link.origin,
+      },
+    });
+  }
+
+  for (const link of remove) {
+    await enqueueOperation({
+      kind: "delete",
+      entity: "link",
+      entityId: link.id,
+      baseVersion: link.version,
+    });
+  }
 }
 
 /**
