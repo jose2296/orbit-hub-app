@@ -339,6 +339,10 @@ export function selectUnclassifiedBookmarks(
  * Cuenta lo mismo que `selectUnclassifiedBookmarks`, que es de donde sale: un
  * enlace ya marcado como leido sigue existiendo, pero no es trabajo pendiente y
  * no debe sostener un badge que pide atencion.
+ *
+ * **No es el numero del subtitulo del inbox.** Ese cuenta las filas visibles con
+ * el filtro actual (`visible.length`), porque en "Todo" o en "Hechos" tiene que
+ * coincidir con lo que se pinta; este contesta cuanto triage queda.
  */
 export function useUnclassifiedCount(workspaceId?: string): number {
   const [count, setCount] = useState(0);

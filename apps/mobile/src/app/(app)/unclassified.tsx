@@ -20,7 +20,7 @@ import { SectionHeader } from "@/components/ui/list-row";
 import { Screen } from "@/components/ui/screen";
 import { AppText } from "@/components/ui/text";
 import { useBookmarkView } from "@/hooks/use-bookmark-view";
-import { bookmarksEmptyKind, useBookmarks, useUnclassifiedCount } from "@/hooks/use-bookmarks";
+import { bookmarksEmptyKind, useBookmarks } from "@/hooks/use-bookmarks";
 import { useScreenTitle } from "@/hooks/use-screen-title";
 import { useSpacesTree } from "@/hooks/use-spaces-tree";
 import { toggleBookmarkDone } from "@/lib/bookmarks/actions";
@@ -61,11 +61,14 @@ export function agruparHuerfanos(bookmarks: Bookmark[]): GrupoHuerfanos[] {
 /**
  * El inbox: una vista y no un lugar.
  *
- * `WHERE collection_id IS NULL` cruzando espacios, agrupado por workspace. El
- * contador de arriba sale de `useUnclassifiedCount`, que es la misma fuente
- * del badge del drawer: si difieren, uno de los dos dejo de ser esa fuente. Y
- * los dos cuentan **pendientes**: un enlace ya leido sigue existiendo, pero no
- * es trabajo que espere triage.
+ * `WHERE collection_id IS NULL` cruzando espacios, agrupado por workspace. Hay
+ * **dos numeros** y contestan dos preguntas distintas:
+ *
+ * - El subtitulo de la seccion cuenta lo que la lista pinta (`visible.length`):
+ *   en "Todo" o en "Hechos" tiene que coincidir con las filas de abajo.
+ * - El badge del drawer cuenta lo que queda por clasificar
+ *   (`useUnclassifiedCount`): solo pendientes, porque un enlace ya leido no
+ *   espera triage. Por eso los dos pueden diferir sin que ninguno mienta.
  *
  * Tocar una fila lleva al lector; clasificar esta en el menu de la fila; la papelera pide
  * confirmacion. Al clasificar o borrar la fila desaparece sola: la suscripcion
@@ -88,10 +91,6 @@ export default function UnclassifiedScreen() {
   useScreenTitle(t("place.unclassified"));
 
   const { bookmarks: todos, isLoading } = useBookmarks({ collectionId: "unclassified" });
-  // Sin `workspaceId`: el total cruzando espacios, que es lo que el badge del
-  // drawer cuenta con la misma llamada y sin argumento. Cuenta pendientes: lo
-  // hecho no espera clasificacion.
-  const total = useUnclassifiedCount();
 
   /*
     La misma vista que la lista y la coleccion. `visible` es lo que se pinta y
@@ -209,8 +208,12 @@ export default function UnclassifiedScreen() {
         <View style={{ gap: theme.spacing.lg }}>
           <SectionHeader
             title={t("place.unclassified")}
-            subtitle={t(pluralKey("bookmarks.unclassifiedCount", total), {
-              count: total,
+            subtitle={t(pluralKey("bookmarks.unclassifiedCount", visible.length), {
+              // Lo que la lista pinta, no lo que queda por clasificar: con el
+              // filtro en "Todo" el subtitulo tiene que decir las tres filas que
+              // se ven, no las pendientes. El badge del drawer es otra pregunta
+              // y sigue contando solo pendientes.
+              count: visible.length,
             })}
           />
           {/*

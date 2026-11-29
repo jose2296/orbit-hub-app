@@ -36,10 +36,20 @@ describe("el inbox es una vista agrupada por espacio", () => {
     expect(llamada?.[0]).not.toContain("workspaceId");
   });
 
-  it("el contador sale de la misma fuente que el badge del drawer", () => {
-    // El drawer cuenta con `useUnclassifiedCount()` sin argumento; si esta
-    // pantalla contara de otra forma, los dos numeros difieren.
-    expect(pantalla).toContain("useUnclassifiedCount()");
+  it("el subtitulo cuenta las filas visibles, y no el badge del drawer", () => {
+    // El badge del drawer cuenta pendientes (`useUnclassifiedCount`); el
+    // subtitulo de la seccion tiene que acompanar a lo que la lista pinta, o en
+    // "Todo" diria una sobre tres filas. Son dos preguntas distintas y la
+    // distincion esta escrita donde se produce cada numero. La paridad entre
+    // subtitulo y filas la fija `unclassified-screen.test.ts`.
+    //
+    // Se lee sin comentarios: la prosa de la pantalla nombra el badge, y un
+    // `not.toContain` sobre el fuente crudo se satisfaceria al reves.
+    const codigo = sinComentarios(pantalla);
+
+    expect(codigo).not.toContain("useUnclassifiedCount");
+    expect(codigo).toMatch(/bookmarks\.unclassifiedCount", visible\.length/);
+    expect(codigo).toMatch(/count: visible\.length/);
   });
 
   it("agrupa por espacio sin reordenar", () => {

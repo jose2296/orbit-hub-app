@@ -189,8 +189,10 @@ vi.mock("@/components/ui/screen", async () => {
 vi.mock("@/components/ui/empty-state", async () => {
   const React = await import("react");
   return {
-    EmptyState: ({ title, description }: any) =>
-      React.createElement("div", null, `${title} ${description ?? ""}`),
+    // La accion tambien se pinta: el vacio de "todo hecho" ofrece el boton que
+    // lleva a verlos, y el test comprueba que esta.
+    EmptyState: ({ title, description, action }: any) =>
+      React.createElement("div", null, `${title} ${description ?? ""}`, action),
   };
 });
 
@@ -246,6 +248,13 @@ function cincuentaHuerfanos(): Bookmark[] {
 
 function pintar(): string {
   return renderToStaticMarkup(createElement(UnclassifiedScreen));
+}
+
+/** Las filas pintadas: el atributo completo excluye las casillas `-done`. */
+function filas(html: string): string[] {
+  return (html.match(/data-testid="inbox-menu-[^"]+"/g) ?? []).filter(
+    (testID) => !testID.endsWith('-done"'),
+  );
 }
 
 beforeEach(() => {
@@ -335,6 +344,59 @@ describe("el inbox pinta lo que le dan", () => {
     const todos = pintar();
     expect(todos).toContain("inbox-menu-pendiente");
     expect(todos).toContain("inbox-menu-hecho");
+  });
+
+  it("el subtitulo cuenta lo que la lista pinta, no lo que queda por clasificar", () => {
+    /*
+      Dos numeros y dos preguntas. El subtitulo acompana a las filas de abajo; el
+      badge del drawer cuenta lo que queda por triar. Con una pendiente y dos
+      hechas, "Pendientes" dice una y "Todo" dice tres. El badge, en las dos, dice
+      una: esa diferencia es la correcta.
+    */
+    estado.bookmarks = [
+      { ...BASE, id: "pendiente", title: "Pendiente" },
+      { ...BASE, id: "hecho-1", title: "Hecho 1", completed: true },
+      { ...BASE, id: "hecho-2", title: "Hecho 2", completed: true },
+    ];
+    estado.isLoading = false;
+
+    const pendientes = pintar();
+    expect(pendientes).toContain("bookmarks.unclassifiedCount.one");
+    expect(filas(pendientes)).toHaveLength(1);
+
+    datos.set("bookmarks.doneFilter", "all");
+    const todos = pintar();
+    expect(todos).toContain("bookmarks.unclassifiedCount.other");
+    expect(filas(todos)).toHaveLength(3);
+  });
+
+  it("todo hecho y escondido: el vacio es el de terminaste, y ofrece ver los hechos", () => {
+    // La regresion que este test caza: pintar "no hay nada sin clasificar" sobre
+    // una bandeja donde lo unico que hay esta hecho. El selector ya distingue
+    // `all-done`, y el boton lleva a la vista que los muestra.
+    estado.bookmarks = [{ ...BASE, id: "hecho", title: "Hecho", completed: true }];
+    estado.isLoading = false;
+
+    const html = pintar();
+
+    expect(html).toContain("bookmarks.allDone.title");
+    expect(html).toContain("bookmarks.allDone.body");
+    expect(html).toContain("bookmarks.filterDone");
+    expect(html).not.toContain("bookmarks.inbox.empty.title");
+  });
+
+  it("el filtro pide hechos y no hay ninguno: el vacio lo dice sin mentir", () => {
+    // Con el filtro en "Hechos" y una sola pendiente, decir "no hay nada sin
+    // clasificar" seria falso: lo que no hay es lo que el filtro pide.
+    estado.bookmarks = [{ ...BASE, id: "pendiente", title: "Pendiente" }];
+    estado.isLoading = false;
+    datos.set("bookmarks.doneFilter", "done");
+
+    const html = pintar();
+
+    expect(html).toContain("bookmarks.noDone.title");
+    expect(html).toContain("bookmarks.noDone.body");
+    expect(html).not.toContain("bookmarks.inbox.empty.title");
   });
 
   it("sin filas sale el vacio con su copy", () => {
