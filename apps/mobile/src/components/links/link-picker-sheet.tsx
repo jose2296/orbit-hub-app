@@ -1,7 +1,10 @@
+import { Ionicons } from "@expo/vector-icons";
 import type { LinkType } from "@orbit-hub/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { View } from "react-native";
 
 import { PickerLevelList } from "@/components/pickers/picker-level-list";
+import { AppIcon } from "@/components/ui/app-icon";
 import { Sheet } from "@/components/ui/sheet";
 import { AppText } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
@@ -12,10 +15,20 @@ import {
   linkPickerLevelRows,
   linkPickerOffers,
   linkPickerSearchRows,
+  linkPickerTrailIndex,
 } from "@/lib/links/picker";
 import { readLinkRecords, type LinkRecord } from "@/lib/links/records";
 import { subscribeToLocalStore } from "@/lib/offline";
-import { levelOf, nodeAt, pickerHasPath, type PickerLevel, type PickerRow } from "@/lib/pickers/entity-levels";
+import {
+  levelOf,
+  nodeAt,
+  pickerHasPath,
+  pickerIconText,
+  type PickerLevel,
+  type PickerNode,
+  type PickerRow,
+} from "@/lib/pickers/entity-levels";
+import { useTheme } from "@/theme";
 
 /**
  * El selector del panel: la cuenta entera, un nivel a la vez.
@@ -55,6 +68,24 @@ import { levelOf, nodeAt, pickerHasPath, type PickerLevel, type PickerRow } from
  * movil la ventana de encima se queda sin responder. Por eso lo que se comparte
  * es el **cuerpo** y no el modal: `LinkPickerSheet` lo envuelve para las
  * pantallas, y `LinkPickerBody` se pinta en linea donde ya hay una hoja.
+ *
+ * ------------------------------------------------------------------
+ * EL CROMO ES EL DE LAS DEMAS HOJAS
+ * ------------------------------------------------------------------
+ *
+ * La hoja del selector tenia su propia cabecera dentro del cuerpo —la flecha de
+ * volver, el nombre del nivel y una pastilla "Enlazar esto"— mientras el resto
+ * de las hojas de la app ponen esas tres cosas donde van: la vuelta a la
+ * izquierda de la cabecera (`Sheet.onBack`), el sitio donde se esta debajo del
+ * titulo (`Sheet.subtitle`) y la accion que confirma al pie (`Sheet.onSave`).
+ * La referencia es `share-save-sheet`: mismo titulo con subtitulo, misma
+ * ilustracion de 40 puntos, mismo pie. Comparar dos hojas y que una tenga el
+ * boton de confirmar flotando entre las filas es lo que hacia que "enlazar"
+ * pareciera otra pantalla.
+ *
+ * El cuerpo en linea conserva su cabecera de nivel: ahi no hay `Sheet` que la
+ * ponga, y la vuelta que necesita no es "cerrar el selector" sino "subir un
+ * nivel del arbol".
  */
 export interface LinkPickerBodyProps {
   /**
@@ -79,22 +110,46 @@ export interface LinkPickerBodyProps {
    * dentro de otra deja dos gestos peleando por el mismo dedo.
    */
   scroll?: boolean;
+  /**
+   * Lo que la hoja ya leyo, para que el cuerpo no vuelva a leerlo.
+   *
+   * Solo lo pasa `LinkPickerSheet`: la cabecera del panel necesita el camino y
+   * la cosa abierta para el subtitulo, y leer la cache dos veces para pintar una
+   * sola hoja seria el doble de trabajo por el mismo resultado. Sin esto, el
+   * cuerpo se lee su propio estado, que es lo que hace la variante en linea.
+   */
+  picker?: LinkPickerReads;
 }
 
-/**
- * Lo que se ve del selector: buscador, camino, niveles y filas.
- *
- * No dibuja cabecera ni fondo, porque quien lo monta ya tiene los suyos: la
- * hoja pone el titulo y el boton de cerrar, y la seccion en linea pone la vuelta.
- */
-export function LinkPickerBody({
+/** Lo que el selector tiene en las manos: la cache, el texto, el camino y las filas. */
+interface LinkPickerReads {
+  records: LinkRecord[];
+  query: string;
+  setQuery: (next: string) => void;
+  path: PickerLevel[];
+  searching: boolean;
+  rows: PickerRow[];
+  trails: ReadonlyMap<string, string>;
+  /** El contenedor abierto, o `null` en la lista de espacios. */
+  here: PickerNode | null;
+  hasPath: boolean;
+  back: () => void;
+  enter: (row: PickerRow) => void;
+  pick: (row: PickerRow) => void;
+  /** Enlazar el contenedor abierto, cuando se puede. */
+  pickCurrent: (() => void) | undefined;
+  /** La ruta de donde se esta, para el subtitulo de la hoja. */
+  subtitle: string;
+}
+
+/** Lee la cuenta, el texto y el camino. Compartido por la hoja y por el cuerpo. */
+function useLinkPicker({
   active = true,
   onPick,
   types,
   exclude,
   linked,
-  scroll = true,
-}: LinkPickerBodyProps) {
+}: LinkPickerBodyProps): LinkPickerReads {
   const t = useTranslation();
   const [records, setRecords] = useState<LinkRecord[]>([]);
   const [query, setQuery] = useState("");
@@ -128,7 +183,8 @@ export function LinkPickerBody({
     return unsubscribe;
   }, [active]);
 
-  const level: PickerLevel = path.length === 0 ? null : (path[path.length - 1] ?? null);
+  const level: PickerLevel =
+    path.length === 0 ? null : (path[path.length - 1] ?? null);
   const searching = query.trim().length > 0;
   const options = useMemo(
     () => ({ types, exclude, query, linked }),
@@ -152,8 +208,8 @@ export function LinkPickerBody({
   );
 
   const here = useMemo(() => nodeAt(records, level), [records, level]);
-  // Lo abierto se puede enlazar desde la cabecera, salvo que ya este enlazado o
-  // sea la propia entidad: entonces la cabecera solo lleva el nombre.
+  // Lo abierto se puede enlazar desde el pie, salvo que ya este enlazado o sea
+  // la propia entidad: entonces el pie no existe.
   const pickableHere =
     here !== null && linkPickerOffers(here, options) ? here : null;
   const pickCurrent =
@@ -161,38 +217,107 @@ export function LinkPickerBody({
       ? undefined
       : () => onPick({ type: pickableHere.type, id: pickableHere.id });
 
-  const enter = (row: PickerRow) => {
-    const next = levelOf(row);
-    if (next !== null) setPath((current) => [...current, next]);
+  // Donde se esta, en nombres. En la raiz no hay camino: se dice que se esta en
+  // la cuenta y no una ruta vacia. El indice se construye una vez por lectura y
+  // no una vez por tecla ni por fila.
+  const trailOf = useMemo(() => linkPickerTrailIndex(records), [records]);
+  const subtitle = useMemo(() => {
+    if (here === null) return t("links.pickerRoot");
+    const trail = trailOf(here);
+    return [trail, here.name].filter((parte) => parte.length > 0).join(" › ");
+  }, [here, t, trailOf]);
+
+  return {
+    records,
+    query,
+    setQuery,
+    path,
+    searching,
+    rows,
+    trails,
+    here,
+    hasPath: pickerHasPath(path),
+    back: () => setPath((current) => current.slice(0, -1)),
+    enter: (row) => {
+      const next = levelOf(row);
+      if (next !== null) setPath((current) => [...current, next]);
+    },
+    pick: (row) => onPick({ type: row.type, id: row.id }),
+    pickCurrent,
+    subtitle,
   };
-  const up = () => setPath((current) => current.slice(0, -1));
-  const pick = (row: PickerRow) => onPick({ type: row.type, id: row.id });
+}
+
+/**
+ * Lo que se ve del selector: buscador y filas.
+ *
+ * No dibuja fondo ni cabecera de hoja, porque quien lo monta ya tiene los suyos:
+ * la hoja pone el titulo, el subtitulo, la vuelta y el pie. La variante en linea
+ * pinta su propia vuelta de nivel, que es otra cosa. Ver la nota del principio.
+ */
+export function LinkPickerBody(props: LinkPickerBodyProps) {
+  if (props.picker !== undefined) {
+    return (
+      <PickerRows
+        picker={props.picker}
+        scroll={props.scroll ?? true}
+        chrome="sheet"
+      />
+    );
+  }
+  return <LinkPickerBodyOwned {...props} />;
+}
+
+/** El cuerpo con su propio estado, para la seccion que ya vive dentro de una hoja. */
+function LinkPickerBodyOwned(props: LinkPickerBodyProps) {
+  const picker = useLinkPicker(props);
+  return (
+    <PickerRows picker={picker} scroll={props.scroll ?? true} chrome="inline" />
+  );
+}
+
+function PickerRows({
+  picker,
+  scroll,
+  chrome,
+}: {
+  picker: LinkPickerReads;
+  scroll: boolean;
+  chrome: "sheet" | "inline";
+}) {
+  const t = useTranslation();
 
   return (
     <PickerLevelList
       scroll={scroll}
-      rows={rows}
+      rows={picker.rows}
       // Buscando, los resultados son de toda la cuenta y el nivel abierto no
       // dice donde estan: se manda la ruta en cada fila y no se pinta el camino.
-      current={searching ? null : here}
-      hasPath={!searching && pickerHasPath(path)}
-      onBack={up}
-      onEnter={enter}
-      onPick={pick}
-      onPickCurrent={pickCurrent}
+      current={picker.searching ? null : picker.here}
+      // En la hoja el camino va en el subtitulo y la vuelta en la cabecera; en
+      // linea, la fila del nivel es la unica cabecera que hay.
+      hasPath={chrome === "inline" && !picker.searching && picker.hasPath}
+      onBack={picker.back}
+      onEnter={picker.enter}
+      onPick={picker.pick}
+      onPickCurrent={chrome === "inline" ? picker.pickCurrent : undefined}
       backLabel={t("common.back")}
       pickLabel={t("links.pickThis")}
-      emptyLabel={searching ? t("links.pickerEmpty") : t("links.pickerNothingHere")}
+      emptyLabel={
+        picker.searching ? t("links.pickerEmpty") : t("links.pickerNothingHere")
+      }
       // Debajo del nombre: la ruta de un resultado o el tipo de la fila. El emoji
       // solo no le dice "Carpeta" a quien usa un lector de pantalla.
       subtitleOf={(row) =>
-        searching ? (trails.get(row.key) ?? "") : t(LINK_TYPE_KEY[row.type])
+        picker.searching
+          ? (picker.trails.get(row.key) ?? "")
+          : t(LINK_TYPE_KEY[row.type])
       }
       above={
         <TextField
           testID="link-picker-search"
-          value={query}
-          onChangeText={setQuery}
+          value={picker.query}
+          onChangeText={picker.setQuery}
           placeholder={t("links.searchPlaceholder")}
           autoCapitalize="none"
           autoCorrect={false}
@@ -200,7 +325,7 @@ export function LinkPickerBody({
         />
       }
       note={
-        searching ? (
+        picker.searching ? (
           <AppText variant="caption" tone="subtle">
             {t("links.searchEverywhere")}
           </AppText>
@@ -216,6 +341,10 @@ export function LinkPickerBody({
  * Aqui y no en cada pantalla porque son cuatro —nota, lista, coleccion,
  * bookmark— y cuatro copias del mismo `Sheet` son cuatro sitios donde arreglar
  * el mismo boton de cerrar.
+ *
+ * La cabecera y el pie se los pone la hoja, con el mismo contrato que la hoja de
+ * guardar un bookmark: subtitulo con el sitio actual, vuelta a la izquierda y la
+ * accion de confirmar al pie. El cuerpo solo pone el buscador y las filas.
  */
 export function LinkPickerSheet({
   visible,
@@ -236,24 +365,88 @@ export function LinkPickerSheet({
   /** Las puntas que ya estan enlazadas y no se vuelven a ofrecer. */
   linked?: ReadonlySet<string>;
 }) {
+  const theme = useTheme();
   const t = useTranslation();
+  const picker = useLinkPicker({
+    active: visible,
+    onPick,
+    types,
+    exclude,
+    linked,
+  });
 
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
       title={t("links.pickerTitle")}
+      subtitle={picker.subtitle}
+      artwork={<PickerArtwork here={picker.here} />}
+      onBack={picker.hasPath ? picker.back : undefined}
+      backLabel={t("common.back")}
       scrollable={false}
+      // El pie solo existe cuando lo abierto se puede enlazar: un boton gris en
+      // una hoja que no tiene nada que confirmar es decoracion.
+      onSave={picker.pickCurrent}
+      saveLabel={t("links.pickThis")}
     >
-      <LinkPickerBody
-        // El cuerpo vive montado mientras la hoja se va: si se desmontara con
-        // `visible`, el panel se quedaria vacio en mitad de la salida.
-        active={visible}
-        onPick={onPick}
-        types={types}
-        exclude={exclude}
-        linked={linked}
-      />
+      <View
+        style={{
+          // El mismo hueco que la pagina de `ShareSaveSheet`: el cuerpo de la
+          // hoja pone 18 y la pagina suma 16, y asi todas las hojas de la casa
+          // alinean su contenido en el mismo sitio.
+          gap: theme.spacing.md,
+          paddingHorizontal: theme.spacing.lg,
+        }}
+      >
+        <LinkPickerBody
+          /*
+            El cuerpo vive montado mientras la hoja se va: si se desmontara con
+            `visible`, el panel se quedaria vacio en mitad de la salida. Quien
+            lleva ese estado es la lectura de arriba, que ya nacio con
+            `active: visible`.
+          */
+          picker={picker}
+          onPick={onPick}
+          exclude={exclude}
+        />
+      </View>
     </Sheet>
+  );
+}
+
+/**
+ * La ilustracion de la cabecera, como la de la hoja de guardar un enlace: un
+ * cuadro de acento con lo que se esta mirando dentro. En la raiz no hay nada que
+ * mirar, asi que va el dibujo del propio selector.
+ */
+function PickerArtwork({ here }: { here: PickerNode | null }) {
+  const theme = useTheme();
+
+  return (
+    <View
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: theme.radius.md,
+        backgroundColor: theme.colors.accentSoft,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {here === null ? (
+        <Ionicons
+          name="link-outline"
+          size={theme.iconSize.callout}
+          color={theme.colors.accent}
+        />
+      ) : here.icon !== null ? (
+        <AppIcon icon={here.icon} size={theme.iconSize.callout} />
+      ) : (
+        <AppText variant="bodyStrong" style={{ color: theme.colors.accent }}>
+          {pickerIconText(here)}
+        </AppText>
+      )}
+    </View>
   );
 }

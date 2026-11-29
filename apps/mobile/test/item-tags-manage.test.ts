@@ -56,7 +56,10 @@ describe("etiquetas de la lista en la hoja de una tarea", () => {
 
   it("borrar una etiqueta pide confirmacion con cuantas tareas afecta", () => {
     const pagina = hoja.slice(hoja.indexOf('page === "etiquetas"'));
-    expect(pagina).toContain("<ConfirmDialog");
-    expect(pagina).toContain("usosDe(aBorrarTag");
+    // La pregunta se contesta dentro de la hoja y no en un `ConfirmDialog`: un
+    // `Modal` dentro de otro no recibe el toque, ni en la web ni en un movil.
+    expect(pagina).not.toContain("<ConfirmDialog");
+    expect(pagina).toContain('testID="tag-delete-prompt"');
+    expect(pagina).toContain("usosDe(tag)");
   });
 });

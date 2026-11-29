@@ -13,6 +13,7 @@ import { useTranslation } from "@/lib/i18n";
 import { PRIORITY_ICON, PRIORITY_TONE } from "@/lib/lists/item-presentation";
 import { useTheme } from "@/theme";
 import { useA11yHint } from "@/components/ui/a11y-hint";
+import { useLinkBadge } from "@/hooks/use-link-badge";
 
 /**
  * One task row, shared by the pending and the completed sections.
@@ -87,6 +88,10 @@ export function TaskRow({
 }) {
   const theme = useTheme();
   const t = useTranslation();
+  // El primer vinculo de la tarea, o `null`. Sale de un mapa compartido y no de
+  // una lectura por fila: ver `lib/links/badges`. La fila se pinta en listas
+  // largas y este chip no puede costar una consulta cada vez.
+  const link = useLinkBadge(item.id);
 
 
 
@@ -256,7 +261,9 @@ export function TaskRow({
 
             And it is compact, with a glyph: at this size the colour alone is not
             enough to sort a list by. */}
-        {item.priority !== "none" || item.tags.length > 0 ? (
+        {item.priority !== "none" ||
+        item.tags.length > 0 ||
+        link !== null ? (
           <View
             style={[
               styles.meta,
@@ -319,6 +326,50 @@ export function TaskRow({
                   hintProps={pistaNombre.props}
               />
             ))}
+
+            {/*
+              El primer vinculo, y **uno solo**: la fila no es el panel.
+
+              Un chip dice "esto esta enlazado con algo" sin abrir nada, y el
+              destino es lo unico que hay que decir. El orden es el del panel
+              (`linkedRowsFor`), asi que el chip y la primera fila del panel son
+              el mismo vinculo; si no lo fuera, la fila prometeria una cosa y el
+              panel ensenaria otra.
+
+              Va despues de las etiquetas y no antes: la urgencia manda el orden
+              de la lista, las etiquetas son como se busca, y el vinculo es una
+              relacion que se consulta al mirar la tarea, no al recorrerla.
+            */}
+            {link !== null ? (
+              <View
+                testID={`item-link-${link.target.type}-${link.target.id}`}
+                style={[
+                  styles.linkChip,
+                  {
+                    gap: theme.spacing.xxs,
+                    paddingHorizontal: theme.spacing.sm,
+                    paddingVertical: theme.spacing.xxs,
+                    borderRadius: theme.radius.pill,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surfaceMuted,
+                  },
+                ]}
+              >
+                {link.icon !== null && link.icon.type === "vector" ? (
+                  <AppIcon icon={link.icon} size={theme.iconSize.caption} />
+                ) : (
+                  <AppText variant="caption">{link.emoji}</AppText>
+                )}
+                <AppText
+                  variant="caption"
+                  tone={link.name === null ? "subtle" : "muted"}
+                  numberOfLines={1}
+                  style={styles.linkName}
+                >
+                  {link.name ?? t("mention.unavailable")}
+                </AppText>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -445,6 +496,26 @@ const styles = StyleSheet.create({
    * line that must not be squeezed, because it is what the row is sorted by.
    */
   metaTag: {
+    flexShrink: 1,
+  },
+  /**
+   * El chip del vinculo, con la forma de las pastillas de la linea: borde del
+   * tema, relleno suave y radio de pastilla. El `flexShrink` va en el chip y no
+   * en un envoltorio, por la misma razon que en `metaTag`: un nombre de destino
+   * largo tiene que encogerse **con** su borde, no dejar el borde fuera.
+   */
+  linkChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    flexShrink: 1,
+  },
+  /**
+   * Y el nombre cede antes que el chip: el emoji o el icono son lo que se
+   * reconoce, y el texto es lo que puede terminar en puntos suspensivos sin que
+   * el chip deje de decir de que tipo es el destino.
+   */
+  linkName: {
     flexShrink: 1,
   },
   iconSlot: {
