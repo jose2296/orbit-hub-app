@@ -41,10 +41,14 @@ export interface LinkRecord {
   /** El icono configurado, para dibujarlo con `AppIcon` cuando no es un emoji. */
   icon: IconRef | null;
   workspaceId: string | null;
+  /** La carpeta que lo contiene; en una carpeta, su carpeta madre. */
+  folderId: string | null;
   /** El tipo de lista, para que un tablero abra el tablero. */
   kind: ListKind | null;
   /** La lista de una tarea, que es a donde lleva su ruta. */
   listId: string | null;
+  /** El color del espacio en el que esta, que es con lo que se pinta su fila. */
+  colour: string | null;
   /** A donde navega un chip. */
   route: string;
 }
@@ -161,8 +165,17 @@ export function linkRecordOf(
     emoji: emojiOf(record['icon']) ?? (type === 'collection' ? text(record['emoji']) || null : null),
     icon: iconOf(record['icon']),
     workspaceId: text(record['workspaceId']) || null,
+    // En una carpeta la madre se llama `parentId`; el resto la lleva como
+    // `folderId`. El arbol del selector necesita una sola forma de preguntarlo.
+    folderId:
+      type === 'folder'
+        ? text(record['parentId']) || null
+        : text(record['folderId']) || null,
     kind: (record['kind'] as ListKind | undefined) ?? null,
     listId: text(record['listId']) || null,
+    // El color del espacio se resuelve al leer la cuenta entera; aqui solo un
+    // espacio sabe el suyo.
+    colour: type === 'workspace' ? text(record['color']) || null : null,
     route: routeOfLinkRecord(type, id, record),
   };
 }
@@ -171,13 +184,34 @@ export function linkRecordOf(
 export async function readLinkRecords(): Promise<LinkRecord[]> {
   const store = await getLocalStoreReady();
   const out: LinkRecord[] = [];
+  // El color es del espacio, y una fila se pinta con el del suyo: se resuelve una
+  // vez por espacio en lugar de buscarlo para cada cosa del arbol.
+  const colourOfSpace = new Map<string, string | null>();
 
   for (const type of TYPES) {
     const rows = await store.listCached(type);
     for (const row of rows) {
       if (row.deletedAt !== null) continue;
       const record = linkRecordOf(type, row.entityId, merged(row));
-      if (record !== null) out.push(record);
+      if (record === null) continue;
+      if (record.type === 'workspace') {
+        colourOfSpace.set(record.id, record.colour);
+      } else if (record.workspaceId !== null) {
+        record.colour = colourOfSpace.get(record.workspaceId) ?? null;
+      }
+      out.push(record);
+    }
+  }
+
+  // Una tarea se pinta con el color de su espacio, y lo hereda de su lista: la
+  // tarea no lleva `workspaceId`, la lista si. Se resuelve despues de leer todo
+  // para no depender del orden en que la cache devuelve los tipos.
+  const colourOfList = new Map(
+    out.filter((record) => record.type === 'list').map((record) => [record.id, record.colour]),
+  );
+  for (const record of out) {
+    if (record.type === 'list_item' && record.listId !== null) {
+      record.colour = colourOfList.get(record.listId) ?? null;
     }
   }
 

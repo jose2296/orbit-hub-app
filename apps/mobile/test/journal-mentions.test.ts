@@ -4,7 +4,7 @@ import { mentionIndicatorFor } from '@orbit-hub/contracts';
 
 import type { MentionTarget } from '@/lib/journal/mentions';
 import { CHIP_PAD, mentionChipFor, mentionNameFor, mentionsIn, nameOfRecord, renderMentions, routeForMention } from '@/lib/journal/mentions';
-import { levelRows } from '@/lib/journal/mention-tree';
+import { levelRows } from '@/lib/pickers/entity-levels';
 import type { MentionRecord } from '@/lib/journal/mention-model';
 
 const LIST_ID = '6f1c0a2e-3b8d-4c1e-9a7f-2d5e8b9c0a11';

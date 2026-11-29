@@ -5,6 +5,15 @@
 
 import type { IconRef, ListKind, MentionType } from "@orbit-hub/contracts";
 
+import {
+  BOARD_EMOJI,
+  PICKER_TYPE_EMOJI,
+  pickerIconText,
+} from "@/lib/pickers/entity-levels";
+import type { PickerNode } from "@/lib/pickers/entity-levels";
+
+export { BOARD_EMOJI };
+
 export interface MentionRecord {
   type: MentionType;
   id: string;
@@ -22,20 +31,23 @@ export interface MentionRecord {
   colour: string | null;
 }
 
-/** The emoji drawn for a kind of thing that has no emoji of its own. */
-export const TYPE_EMOJI: Record<MentionType, string> = {
-  workspace: "🏠",
-  folder: "📁",
-  list: "📋",
-  note: "📝",
-  bookmark: "🔖",
-};
+/**
+ * The emoji of each type a chip can point at.
+ *
+ * The table itself lives with the picker tree, which knows all seven types: a
+ * mention and a link are drawn with the same vocabulary, and two tables would be
+ * two places for a board to stop being a board.
+ */
+export const TYPE_EMOJI: Record<MentionType, string> = PICKER_TYPE_EMOJI;
 
-/** The emoji a board draws, so a board is told apart from a list in a chip. */
-export const BOARD_EMOJI = "🗂️";
-
-export function iconTextOf(record: Pick<MentionRecord, "type" | "emoji" | "kind">): string {
-  if (record.emoji !== null) return record.emoji;
-  if (record.type === "list" && record.kind === "board") return BOARD_EMOJI;
-  return TYPE_EMOJI[record.type];
+/**
+ * The emoji a record is drawn with.
+ *
+ * It asks for the shape of a record and not for `MentionRecord`: the picker
+ * resolves what is open through the shared tree (`PickerNode`), whose `kind` is
+ * optional because a node does not always carry one. Both are the same
+ * vocabulary, so both can be drawn by the same rule.
+ */
+export function iconTextOf(node: Pick<PickerNode, "type" | "emoji" | "kind">): string {
+  return pickerIconText(node);
 }
