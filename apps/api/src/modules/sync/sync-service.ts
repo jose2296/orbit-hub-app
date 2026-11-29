@@ -1682,7 +1682,27 @@ export class SyncService {
       }
     }
 
+    /*
+      Borrar un vinculo que no existe es `applied`, y no `rejected`.
+
+      **Un delete es una declaracion de intencion y no una precondicion.** Lo que
+      afirma es "esto no tiene que estar"; si la fila no esta, la intencion ya se
+      cumple. La primera version contestaba `rejected` "record no longer exists"
+      y eso rompia un caso real: el dispositivo retira su `create` cuando el
+      vinculo se deshace, pero la operacion ya pudo salir, y entonces el alta se
+      aplica aqui y la baja llega despues. Con la baja idempotente, el cliente
+      manda las dos sin tener que saber cual gano: si el alta nunca llego, la
+      baja es un no-op; si llego, es la lapida que el pull siguiente propaga.
+
+      Lo que **no** se salta es el permiso. Una fila que existe sigue pasando por
+      la rama del `delete` de abajo --`assertCanWrite` en el espacio, el duenio
+      cuando es personal-- y por eso este atajo solo cubre el hueco: no hay fila
+      que pertenezca a nadie, y no hay nada que un miembro pueda destruir.
+    */
     if (!existing) {
+      if (entity === 'link' && operation.kind === 'delete') {
+        return { status: 'applied', version: null };
+      }
       return {
         status: 'rejected',
         version: null,
