@@ -90,6 +90,28 @@ export function canUnlink(origin: LinkOrigin): boolean {
   return origin === 'manual';
 }
 
+/** Una accion del chip que no es un toque: hoy, desenlazar. */
+export interface LinkChipAction {
+  name: 'unlink';
+  /** El nombre que el lector de pantalla lee en el rotor de acciones. */
+  label: string;
+}
+
+/**
+ * Las acciones de accesibilidad de un chip.
+ *
+ * La pulsacion larga no existe para quien usa un lector de pantalla: sin una
+ * accion en el arbol, un chip se puede abrir o no, pero no se puede desenlazar de
+ * ninguna manera. La accion se ofrece exactamente donde `canUnlink` dice que se
+ * puede, para que el limite del vinculo de mencion valga tambien por esta puerta
+ * y no haya dos reglas que se puedan contradecir.
+ *
+ * El nombre se pasa y no se traduce aqui: este modulo es puro y no sabe de idiomas.
+ */
+export function chipActions(origin: LinkOrigin, label: string): LinkChipAction[] {
+  return canUnlink(origin) ? [{ name: 'unlink', label }] : [];
+}
+
 /**
  * Los vinculos de una entidad, agrupados por el tipo de su otro extremo.
  *

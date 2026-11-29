@@ -45,6 +45,24 @@ export type QueuedLinkCreate = {
   link: { id: string } & LinkClaim;
 };
 
+/** Una baja de vinculo encolada y todavia sin salir. */
+export type QueuedLinkDelete = {
+  operationId: string;
+  entityId: string;
+};
+
+/**
+ * La baja que una operacion del outbox lleva, o `null`.
+ *
+ * Solo hacen falta la operacion y el id: una baja no lleva payload, y retirarla
+ * es la unica forma de deshacerla sin mandarle al servidor la lapida de una fila
+ * que tiene que seguir viva.
+ */
+export function queuedLinkDelete(record: PendingLinkOperation): QueuedLinkDelete | null {
+  if (record.entity !== 'link' || record.kind !== 'delete') return null;
+  return { operationId: record.operationId, entityId: record.entityId };
+}
+
 /** La clave canonica de las puntas, que es la identidad del vinculo en el servidor. */
 function keyOf(ends: {
   fromType: LinkType;
@@ -135,32 +153,89 @@ export function queuedLinkCreate(record: PendingLinkOperation): QueuedLinkCreate
  * - `cancel`: ids de operaciones del outbox que hay que **retirar**. Un alta que
  *   todavia no salio no se borra con un `delete`: se retira la operacion, porque
  *   el `delete` se plegaria sobre ella y el servidor recibiria la baja de una
- *   fila que nunca tuvo.
+ *   fila que nunca tuvo. Una **baja** que dejo de quererse se retira igual, y esa
+ *   es la mitad que perdia el vinculo: quitar la mencion encola la baja y volver
+ *   a ponerla antes de sincronizar deja la fila de la cache **viva**, asi que
+ *   mirar solo la cache contestaba "ya existe" mientras la baja seguia en camino.
+ *
+ * Las bajas se emparejan por id y no por pareja, porque una operacion de baja no
+ * lleva payload: el id es el de la fila que la baja iba a tombstonear. Se mira
+ * contra el id derivado del vinculo que se pide y contra el de las filas vivas
+ * de esa pareja —una fila anterior a la derivacion del id sigue siendo el mismo
+ * vinculo—. La baja de otro documento no se toca: su id no esta en ninguna de las
+ * dos listas.
+ *
+ * **El origen manda sobre el id.** Un chip a mano y una mencion del mismo par
+ * comparten el id derivado, asi que emparejar por id solo deshacia un desenlazar
+ * explicito: la persona quita el chip manual —`unlinkLink` deja la lapida local y
+ * encola la baja— y el guardado siguiente de la nota, que sigue mencionando el
+ * destino, cancelaba esa baja y ademas pedia un alta que resucitaba la fila. Por
+ * eso `existing` tiene que incluir las lapidas: con la fila delante se ve el
+ * origen. Una lapida **manual** es una decision de la persona y gana —no se
+ * cancela la baja y no se crea nada, porque el alta con el id derivado traeria de
+ * vuelta justo esa fila—. Una lapida de mencion, o la ausencia de fila, es una
+ * baja que dejo la reconciliacion anterior y se puede retirar.
+ *
+ * Y una fila que ya tiene su baja en la cola no recibe otra: dos bajas del mismo
+ * vinculo son dos operaciones para una fila que ya se va.
  */
 export function reconcileLinks(
   noteId: string,
   existing: Link[],
   queued: QueuedLinkCreate[],
   wanted: WantedLink[],
+  queuedDeletes: QueuedLinkDelete[] = [],
 ): { create: WantedLink[]; remove: Link[]; cancel: string[] } {
   const belongsToNote = (ends: { fromType: LinkType; fromId: string }) =>
     ends.fromType === 'note' && sameId(ends.fromId, noteId);
 
-  const rows = existing.filter(belongsToNote);
+  const mine = existing.filter(belongsToNote);
+  // Las vivas son lo que hay; las lapidas manuales son lo que la persona decidio
+  // que no haya, y esa decision no la revierte un chip escrito en el texto.
+  const rows = mine.filter((link) => link.deletedAt === null);
+  const manualTombstones = mine.filter(
+    (link) => link.deletedAt !== null && link.origin === 'manual',
+  );
+  const byId = new Map(mine.map((link) => [link.id.toLowerCase(), link]));
+
   const pending = queued.filter((record) => belongsToNote(record.link));
 
   const wantedKeys = new Set(wanted.map(keyOf));
-  const knownKeys = new Set([...rows, ...pending.map((record) => record.link)].map(keyOf));
+  const knownKeys = new Set(
+    [...rows, ...manualTombstones, ...pending.map((record) => record.link)].map(keyOf),
+  );
+
+  // Los ids que una baja puede nombrar como "este vinculo se vuelve a pedir".
+  const wantedIds = new Set(wanted.map((link) => link.id.toLowerCase()));
+  for (const link of rows) {
+    if (wantedKeys.has(keyOf(link))) wantedIds.add(link.id.toLowerCase());
+  }
+
+  const bajasPendientes = new Set(queuedDeletes.map((record) => record.entityId.toLowerCase()));
 
   return {
     create: wanted.filter((link) => !knownKeys.has(keyOf(link))),
     remove: rows.filter(
-      (link) => link.origin === 'mention' && !wantedKeys.has(keyOf(link)),
+      (link) =>
+        link.origin === 'mention' &&
+        !wantedKeys.has(keyOf(link)) &&
+        !bajasPendientes.has(link.id.toLowerCase()),
     ),
-    cancel: pending
-      .filter(
-        (record) => record.link.origin === 'mention' && !wantedKeys.has(keyOf(record.link)),
-      )
-      .map((record) => record.operationId),
+    cancel: [
+      ...pending
+        .filter(
+          (record) => record.link.origin === 'mention' && !wantedKeys.has(keyOf(record.link)),
+        )
+        .map((record) => record.operationId),
+      ...queuedDeletes
+        .filter((record) => {
+          const id = record.entityId.toLowerCase();
+          if (!wantedIds.has(id)) return false;
+          // Sin fila delante, la baja la dejo una reconciliacion anterior. Con
+          // una fila manual, la dejo una persona.
+          return byId.get(id)?.origin !== 'manual';
+        })
+        .map((record) => record.operationId),
+    ],
   };
 }

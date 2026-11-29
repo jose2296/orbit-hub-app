@@ -6,8 +6,10 @@ import { noteDocumentToPlainText } from "@orbit-hub/contracts";
 import {
   linksForMentions,
   queuedLinkCreate,
+  queuedLinkDelete,
   reconcileLinks,
   type QueuedLinkCreate,
+  type QueuedLinkDelete,
 } from "@/lib/links/reconcile";
 import {
   enqueueOperation,
@@ -132,7 +134,16 @@ async function reconcileNoteLinks(noteId: string, document: string): Promise<voi
   const store = await getLocalStoreReady();
 
   const links: Link[] = [];
-  for (const row of await store.listCached("link")) {
+  /*
+    Con las lapidas, y no solo las vivas.
+
+    Una fila con lapida dice **quien la borro**: si es `origin = 'manual'`, la
+    desenlazo una persona desde el panel, y esa decision gana sobre el chip que
+    sigue escrito en el texto —las dos comparten el id derivado de la pareja, asi
+    que sin el origen delante una mencion cancelaba un desenlazar explicito—. Sin
+    las lapidas, `reconcileLinks` no puede distinguir las dos bajas.
+  */
+  for (const row of await store.listCached("link", { includeDeleted: true })) {
     try {
       links.push(readRecord<Link>(row));
     } catch {
@@ -145,11 +156,24 @@ async function reconcileNoteLinks(noteId: string, document: string): Promise<voi
     .map(queuedLinkCreate)
     .filter((record): record is QueuedLinkCreate => record !== null);
 
+  /*
+    Las bajas encoladas tambien son parte del estado del vinculo.
+
+    La fila de la cache sigue viva hasta que la baja sale —nada la tombstonea en
+    este camino—, asi que una mencion que se quita y se vuelve a poner antes de
+    sincronizar parece "ya enlazada" mientras la baja sigue en la cola. Sin esta
+    lectura, el vinculo se pierde en el servidor sin que nadie lo haya pedido.
+  */
+  const queuedDeletes = (await store.listPendingFor("link", "delete"))
+    .map(queuedLinkDelete)
+    .filter((record): record is QueuedLinkDelete => record !== null);
+
   const { create, remove, cancel } = reconcileLinks(
     noteId,
     links,
     queued,
     linksForMentions(noteId, document),
+    queuedDeletes,
   );
 
   // Primero se retira lo que ya no se pide: si quedara, saldria en el mismo lote
