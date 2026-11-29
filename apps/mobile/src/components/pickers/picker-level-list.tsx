@@ -45,6 +45,15 @@ export interface PickerLevelListProps<T extends PickerType = PickerType> {
   above?: ReactNode;
   /** Un aviso entre el camino y la lista. */
   note?: ReactNode;
+  /**
+   * Si las filas se pintan en una lista con su propio scroll.
+   *
+   * Sin valor, si: la hoja es el unico que scrollea. Dentro de otra hoja, no:
+   * alli el que scrollea es el panel que lo contiene, y dos listas verticales
+   * anidadas se quedan con el mismo gesto y avisan en consola. Las filas son las
+   * mismas en las dos ramas; lo unico que cambia es quien las desplaza.
+   */
+  scroll?: boolean;
 }
 
 /**
@@ -69,8 +78,35 @@ export function PickerLevelList<T extends PickerType>({
   subtitleOf,
   above,
   note,
+  scroll = true,
 }: PickerLevelListProps<T>) {
   const theme = useTheme();
+
+  const renderRow = (item: PickerRow<T>) => (
+    <ListRow
+      title={item.iconRef ? item.name : `${item.icon} ${item.name}`}
+      subtitle={subtitleOf?.(item)}
+      chevron={item.enters}
+      onPress={() => (item.enters ? onEnter(item) : onPick(item))}
+      leading={
+        item.iconRef || item.colour ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.sm }}>
+            {item.iconRef ? <AppIcon icon={item.iconRef} size={20} /> : null}
+            {item.colour ? (
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: colorOf(item.colour),
+                }}
+              />
+            ) : null}
+          </View>
+        ) : undefined
+      }
+    />
+  );
 
   return (
     <View style={{ gap: theme.spacing.sm, paddingBottom: theme.spacing.md }}>
@@ -120,41 +156,32 @@ export function PickerLevelList<T extends PickerType>({
 
       {note}
 
-      <FlatList
-        data={rows}
-        keyExtractor={(item: PickerRow<T>) => item.key}
-        initialNumToRender={20}
-        ListEmptyComponent={
-          <AppText variant="caption" tone="subtle">
-            {emptyLabel}
-          </AppText>
-        }
-        renderItem={({ item }: { item: PickerRow<T> }) => (
-          <ListRow
-            title={item.iconRef ? item.name : `${item.icon} ${item.name}`}
-            subtitle={subtitleOf?.(item)}
-            chevron={item.enters}
-            onPress={() => (item.enters ? onEnter(item) : onPick(item))}
-            leading={
-              item.iconRef || item.colour ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing.sm }}>
-                  {item.iconRef ? <AppIcon icon={item.iconRef} size={20} /> : null}
-                  {item.colour ? (
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: colorOf(item.colour),
-                      }}
-                    />
-                  ) : null}
-                </View>
-              ) : undefined
-            }
-          />
-        )}
-      />
+      {scroll ? (
+        <FlatList
+          data={rows}
+          keyExtractor={(item: PickerRow<T>) => item.key}
+          initialNumToRender={20}
+          ListEmptyComponent={
+            <AppText variant="caption" tone="subtle">
+              {emptyLabel}
+            </AppText>
+          }
+          renderItem={({ item }: { item: PickerRow<T> }) => renderRow(item)}
+        />
+      ) : rows.length === 0 ? (
+        <AppText variant="caption" tone="subtle">
+          {emptyLabel}
+        </AppText>
+      ) : (
+        // Sin virtualizacion, y a proposito: dentro de otra hoja el scroll es
+        // del panel que la contiene. Son pocas filas por nivel, y las que hay
+        // se pintan todas en el mismo hueco que ocuparia la lista.
+        <View style={{ gap: theme.spacing.xxs }}>
+          {rows.map((item) => (
+            <View key={item.key}>{renderRow(item)}</View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }

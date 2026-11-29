@@ -577,4 +577,77 @@ describe("la seccion en las pantallas y la regla del desenlazar", () => {
     expect(chip).toContain("accessibilityActions={acciones}");
     expect(chip).toContain('actionName === "unlink"');
   });
+
+  /*
+    Un `Modal` dentro de otro `Modal` no funciona: en la web el toque atraviesa
+    el de arriba y navega la pantalla de atras —se elegia una fila y no se
+    enlazaba nada—, y en un movil la ventana de encima se queda sin responder.
+    El panel de una tarea vive dentro de `ItemEditSheet`, que ya es una hoja, y
+    por eso la seccion tiene dos caminos: el modal para las pantallas, y el
+    cuerpo en linea para dentro de una hoja.
+
+    Los guards miran la estructura, no una palabra: si alguien desenvuelve la
+    rama y deja los dos montajes seguidos, el selector vuelve a abrir un `Modal`
+    sobre otro y nada falla hasta que una persona lo toca.
+  */
+  it("con `insideSheet` la seccion pinta el cuerpo en linea y no la hoja", () => {
+    const seccion = sinComentarios(leer("components/links/linked-entities-section.tsx"));
+
+    expect(seccion).toContain("insideSheet?: boolean");
+
+    const rama = seccion.slice(
+      seccion.indexOf("if (insideSheet && pickerOpen)"),
+      seccion.indexOf("<LinkPickerSheet"),
+    );
+    expect(rama, "no hay rama en linea para dentro de una hoja").toContain(
+      "<LinkPickerBody",
+    );
+    // Sin scroll propio: el que scrollea es la hoja que la contiene.
+    expect(rama).toContain("scroll={false}");
+
+    const hoja = seccion.indexOf("<LinkPickerSheet");
+    expect(hoja).toBeGreaterThanOrEqual(0);
+    const antesDeLaHoja = seccion.slice(Math.max(0, hoja - 400), hoja);
+    expect(antesDeLaHoja, "la hoja se monta fuera de la rama negativa").toContain(
+      "{insideSheet ? null : (",
+    );
+  });
+
+  it("con `insideSheet` el desenlazar se confirma en la seccion y no en un dialogo", () => {
+    const seccion = sinComentarios(leer("components/links/linked-entities-section.tsx"));
+
+    expect(seccion).toContain('testID="link-unlink-prompt"');
+    expect(seccion).toContain('testID="link-unlink-confirm"');
+    expect(seccion).toContain('testID="link-unlink-cancel"');
+
+    const dialogo = seccion.indexOf("<ConfirmDialog");
+    expect(dialogo, "la seccion ya no monta la pregunta del dialogo").toBeGreaterThanOrEqual(0);
+    // La rama se abre antes del dialogo y su `else` tambien: asi el dialogo
+    // queda del lado de "no hay hoja", y desmontar la rama lo deja suelto.
+    const abreRama = seccion.lastIndexOf("insideSheet ? (", dialogo);
+    expect(abreRama, "el dialogo no cuelga de la rama de `insideSheet`").toBeGreaterThanOrEqual(0);
+    expect(seccion.slice(abreRama, dialogo)).toContain(") : (");
+  });
+
+  it("el panel de la tarea le dice a la seccion que vive dentro de una hoja", () => {
+    expect(montaje("components/lists/item-edit-sheet.tsx")).toContain("insideSheet");
+  });
+
+  it("el selector separa el cuerpo del modal", () => {
+    // Lo que se comparte con el panel de una tarea es el cuerpo, no la hoja: si
+    // el cuerpo volviera a montar el `Sheet`, el selector en linea seria otro
+    // modal. Se corta entre las dos funciones y se mira solo esa mitad.
+    const hoja = sinComentarios(leer("components/links/link-picker-sheet.tsx"));
+    const desde = hoja.indexOf("export function LinkPickerBody(");
+    const hasta = hoja.indexOf("export function LinkPickerSheet(");
+    expect(desde, "no hay cuerpo exportado").toBeGreaterThanOrEqual(0);
+    expect(hasta, "no hay hoja exportada").toBeGreaterThan(desde);
+
+    const cuerpo = hoja.slice(desde, hasta);
+    expect(cuerpo).not.toContain("<Sheet");
+    expect(cuerpo).not.toContain("<Modal");
+
+    const envoltorio = hoja.slice(hasta);
+    expect(envoltorio).toContain("<LinkPickerBody");
+  });
 });

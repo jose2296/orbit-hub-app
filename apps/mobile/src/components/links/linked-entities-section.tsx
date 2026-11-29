@@ -23,7 +23,7 @@ import {
 import { LINK_TYPE_EMOJI, type LinkRecord } from "@/lib/links/records";
 import { useTheme } from "@/theme";
 
-import { LinkPickerSheet } from "./link-picker-sheet";
+import { LinkPickerBody, LinkPickerSheet } from "./link-picker-sheet";
 
 /**
  * Lo que esta enlazado con una cosa, y lo que se puede hacer con ello.
@@ -59,17 +59,40 @@ import { LinkPickerSheet } from "./link-picker-sheet";
  * siempre abierto es una fila que no se puede quitar de delante y que con el
  * teclado abierto cuesta alto. Con `collapsible` la seccion descansa en **una
  * sola linea** —"Vinculos · N" con su chevron— y se abre al tocarla.
+ *
+ * ------------------------------------------------------------------
+ * DENTRO DE UNA HOJA NO SE ABRE NADA ENCIMA
+ * ------------------------------------------------------------------
+ *
+ * El panel de una tarea vive dentro de `ItemEditSheet`, que ya es un `Sheet` y
+ * por tanto un `Modal`. Un `Modal` dentro de otro no funciona: en la web el
+ * toque atraviesa el de arriba y navega la pantalla de atras —se abria el
+ * selector, se tocaba una fila y la pantalla cambiaba de sitio sin enlazar
+ * nada—, y en un movil dos ventanas nativas apiladas dejan la de arriba sin
+ * responder, que es lo que se ve como un cierre de la app. Lo mismo con la
+ * confirmacion de desenlazar, que nunca llegaba a verse.
+ *
+ * Por eso `insideSheet`: cuando el panel vive dentro de una hoja, el selector
+ * **sustituye el contenido de la seccion** con su vuelta y su titulo, y la
+ * pregunta de desenlazar se contesta en una fila de la propia seccion. Fuera de
+ * una hoja no cambia nada: sigue siendo la hoja del selector y el dialogo.
  */
 export function LinkedEntitiesSection({
   entity,
   types,
   collapsible = false,
+  insideSheet = false,
 }: {
   entity: LinkEnd;
   /** Los tipos que el selector ofrece. Sin valor, los siete. */
   types?: readonly LinkType[];
   /** Descansa en una linea y se abre al tocarla. Ver la nota de arriba. */
   collapsible?: boolean;
+  /**
+   * La seccion ya vive dentro de un `Sheet`: el selector y la confirmacion se
+   * pintan en linea en vez de abrir otro `Modal`. Ver la nota de arriba.
+   */
+  insideSheet?: boolean;
 }) {
   const theme = useTheme();
   const t = useTranslation();
@@ -93,6 +116,69 @@ export function LinkedEntitiesSection({
   const abrirSelector = () => setPickerOpen(true);
   const titulo = collapsible ? t("links.titleCount", { count: total }) : t("links.title");
   const cuerpoVisible = !collapsible || abierto;
+
+  /*
+    Dentro de una hoja, el selector **ocupa el sitio de la seccion** en lugar de
+    abrirse encima. Ver la nota del principio: un modal dentro de otro modal no
+    recibe el toque, y la fila que se toca acaba navegando la pantalla de atras.
+
+    La vuelta se pinta aqui y no en `PickerLevelList` porque no es "subir un
+    nivel del arbol": es cerrar el selector y volver a los chips. Confundir las
+    dos flechas dejaria una cabecera con dos vueltas al mismo sitio.
+  */
+  if (insideSheet && pickerOpen) {
+    return (
+      <View
+        testID={`links-section-${entity.type}`}
+        style={{
+          gap: theme.spacing.sm,
+          paddingTop: theme.spacing.md,
+          paddingBottom: theme.spacing.sm,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: theme.spacing.xs,
+          }}
+        >
+          <Pressable
+            testID="links-picker-back"
+            accessibilityRole="button"
+            accessibilityLabel={t("common.back")}
+            hitSlop={8}
+            onPress={() => setPickerOpen(false)}
+            style={{ paddingHorizontal: theme.spacing.xs }}
+          >
+            <Ionicons
+              name="chevron-back"
+              size={theme.iconSize.callout}
+              color={theme.colors.textMuted}
+            />
+          </Pressable>
+          <AppText variant="bodyStrong" accessibilityRole="header">
+            {t("links.pickerTitle")}
+          </AppText>
+        </View>
+
+        <LinkPickerBody
+          /*
+            Sin scroll propio: el que scrollea es la hoja que contiene la
+            seccion, y dos listas verticales anidadas se pelean por el gesto.
+          */
+          scroll={false}
+          exclude={entity}
+          linked={enlazadas}
+          types={types}
+          onPick={(target) => {
+            setPickerOpen(false);
+            void link(target);
+          }}
+        />
+      </View>
+    );
+  }
 
   const anadir = (
     <Button
@@ -269,38 +355,96 @@ export function LinkedEntitiesSection({
         El selector del panel, con sus siete tipos. No es la hoja de menciones:
         esa devuelve `MentionType` y escribe un chip, y ofrecerle una tarea o una
         coleccion insertaria en la nota un chip que el parser rechaza.
+
+        **Y no se monta dentro de una hoja**: ahi el selector ya se pinto en
+        linea, mas arriba, y un `Modal` apagado sigue siendo una ventana.
       */}
-      <LinkPickerSheet
-        visible={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        exclude={entity}
-        linked={enlazadas}
-        types={types}
-        onPick={(target) => {
-          setPickerOpen(false);
-          void link(target);
-        }}
-      />
+      {insideSheet ? null : (
+        <LinkPickerSheet
+          visible={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          exclude={entity}
+          linked={enlazadas}
+          types={types}
+          onPick={(target) => {
+            setPickerOpen(false);
+            void link(target);
+          }}
+        />
+      )}
 
       {/*
         Desenlazar pregunta, y solo borra la fila del vinculo. El texto dice las
         dos cosas que la persona necesita saber: que no borra nada de lo enlazado
         y que es reversible volviendo a enlazar.
+
+        Dentro de una hoja la pregunta **no es un dialogo**: se contesta en una
+        fila de la propia seccion. Un `ConfirmDialog` es otro `Modal`, y encima
+        de la hoja no aparece —era una de las dos cosas que no se podian hacer
+        desde el panel de una tarea—. Fuera de una hoja sigue siendo el dialogo
+        de siempre.
       */}
-      <ConfirmDialog
-        visible={aDesenlazar !== null}
-        title={t("links.unlinkTitle", { name: aDesenlazar?.name ?? "" })}
-        body={t("links.unlinkBody")}
-        confirmLabel={t("links.unlink")}
-        cancelLabel={t("common.cancel")}
-        destructive
-        onConfirm={() => {
-          const pendiente = aDesenlazar;
-          setADesenlazar(null);
-          if (pendiente !== null) void unlink(pendiente.linkId);
-        }}
-        onCancel={() => setADesenlazar(null)}
-      />
+      {insideSheet ? (
+        aDesenlazar !== null ? (
+          <View
+            testID="link-unlink-prompt"
+            style={{
+              gap: theme.spacing.sm,
+              padding: theme.spacing.md,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radius.md,
+              backgroundColor: theme.colors.surfaceMuted,
+            }}
+          >
+            <AppText variant="bodyStrong">
+              {t("links.unlinkTitle", { name: aDesenlazar.name })}
+            </AppText>
+            <AppText variant="caption" tone="muted">
+              {t("links.unlinkBody")}
+            </AppText>
+            <View style={{ flexDirection: "row", gap: theme.spacing.sm }}>
+              <Button
+                testID="link-unlink-cancel"
+                label={t("common.cancel")}
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                style={{ flex: 1 }}
+                onPress={() => setADesenlazar(null)}
+              />
+              <Button
+                testID="link-unlink-confirm"
+                label={t("links.unlink")}
+                variant="danger"
+                size="sm"
+                fullWidth={false}
+                style={{ flex: 1 }}
+                onPress={() => {
+                  const pendiente = aDesenlazar;
+                  setADesenlazar(null);
+                  if (pendiente !== null) void unlink(pendiente.linkId);
+                }}
+              />
+            </View>
+          </View>
+        ) : null
+      ) : (
+        <ConfirmDialog
+          visible={aDesenlazar !== null}
+          title={t("links.unlinkTitle", { name: aDesenlazar?.name ?? "" })}
+          body={t("links.unlinkBody")}
+          confirmLabel={t("links.unlink")}
+          cancelLabel={t("common.cancel")}
+          destructive
+          onConfirm={() => {
+            const pendiente = aDesenlazar;
+            setADesenlazar(null);
+            if (pendiente !== null) void unlink(pendiente.linkId);
+          }}
+          onCancel={() => setADesenlazar(null)}
+        />
+      )}
     </View>
   );
 }
