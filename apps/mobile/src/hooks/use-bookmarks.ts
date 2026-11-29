@@ -306,7 +306,9 @@ export function useBookmark(bookmarkId: string | null) {
  * Un enlace ya leido no necesita triage: el inbox es una bandeja de lo que falta
  * decidir, y dejar ahi lo hecho convierte la bandeja en un archivo que se mira
  * cada vez. La vista puede ensenarlos igual —el filtro "Todo" de la pantalla—,
- * pero el numero del badge y el subtitulo cuentan lo que queda por clasificar.
+ * pero el numero del badge cuenta lo que queda por clasificar. **El subtitulo de
+ * la seccion no**: cuenta las filas que la vista pinta, sea cual sea el filtro, y
+ * por eso son dos numeros distintos a proposito.
  *
  * Funcion pura y no un metodo del hook, porque un hook no se prueba sin
  * React y esta regla si se puede comprobar sin el. El hook la usa para el
