@@ -3,8 +3,9 @@ import { linkClaimSchema, linkIdFor, pairKeyOf } from '@orbit-hub/contracts';
 
 import { enqueueOperation, getLocalStoreReady } from '@/lib/offline';
 
-import { canUnlink, type LinkEnd } from './panel';
+import { canUnlink, mentionedInNoteDocuments, type LinkEnd } from './panel';
 import { linkFromRow } from './record';
+import { readLinkRecordsFor } from './records';
 
 /**
  * Enlazar y desenlazar, en la cache y en el outbox.
@@ -107,11 +108,14 @@ export async function linkEntities(from: LinkEnd, to: LinkEnd): Promise<string |
  * Escribe la lapida del vinculo y **nada mas**. Las dos entidades siguen donde
  * estaban: desenlazar es dejar de afirmar una relacion, no borrar sus extremos.
  *
- * Y no desenlaza lo que viene de una mencion. Ese vinculo lo produce el texto de
- * una nota, y el proximo guardado lo vuelve a derivar del documento: borrarlo
- * aqui seria una fila que reaparece con el siguiente autoguardado, que es peor
- * que no ofrecer el boton. La seccion no lo ofrece, y esta funcion lo vuelve a
- * comprobar porque un control que no se pinta no es una garantia.
+ * Y no desenlaza lo que el texto reclama. Un vinculo de mencion lo produce el
+ * documento, y el proximo guardado lo vuelve a derivar: borrarlo aqui seria una
+ * fila que reaparece con el siguiente autoguardado, que es peor que no ofrecer
+ * el boton. Lo mismo vale para un enlace **manual** cuyo par esta escrito en el
+ * documento de alguna de las dos notas: es el mismo par, y mientras el `@` siga
+ * ahi, quitarlo desde el panel deja la nota citando algo que el panel dice que no
+ * existe. La seccion no ofrece ninguna de las dos cosas, y esta funcion lo vuelve
+ * a comprobar porque un control que no se pinta no es una garantia.
  */
 export async function unlinkLink(linkId: string): Promise<boolean> {
   const store = await getLocalStoreReady();
@@ -119,7 +123,20 @@ export async function unlinkLink(linkId: string): Promise<boolean> {
   if (!cached || cached.deletedAt !== null) return false;
 
   const link = linkFromRow(cached);
-  if (link === null || !canUnlink(link.origin)) return false;
+  if (link === null) return false;
+
+  /*
+    El documento se lee antes de escribir y por la misma puerta que el panel
+    (`readLinkRecordsFor`), no con una lectura nueva: lo que el panel acaba de
+    mostrar y lo que esta funcion acepta tienen que salir del mismo sitio, o la
+    regla se puede contradecir entre dos lectores.
+  */
+  const desde: LinkEnd = { type: link.fromType, id: link.fromId };
+  const hasta: LinkEnd = { type: link.toType, id: link.toId };
+  const { documents } = await readLinkRecordsFor([desde, hasta]);
+
+  const mencionado = mentionedInNoteDocuments(desde, hasta, documents);
+  if (!canUnlink({ origin: link.origin, mentioned: mencionado })) return false;
 
   const now = new Date().toISOString();
 

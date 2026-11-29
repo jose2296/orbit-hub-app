@@ -5,6 +5,7 @@ import { getLocalStoreReady, subscribeToLocalStore } from '@/lib/offline';
 import { linkEntities, unlinkLink } from '@/lib/links/actions';
 import {
   linkedRowsFor,
+  mentionedTargets,
   otherEndOf,
   type LinkEnd,
   type LinkedGroup,
@@ -60,17 +61,23 @@ export function useLinks(entity: LinkEnd) {
 
     // Solo las puntas de los vinculos de **esta** entidad, y sin repetir: el
     // resto de filas de la cache no tiene nada que ver con lo que se pinta.
+    //
+    // Cuando la entidad es una nota, su propia punta entra en la lectura: su
+    // documento es el que dice si un enlace manual esta ademas escrito en el
+    // texto, y ese caso no se puede resolver mirando solo el otro extremo.
     const puntas: LinkEnd[] = [];
     for (const link of vivos) {
       const otro = otherEndOf(link, lado);
       if (otro !== null) puntas.push(otro);
     }
+    if (type === 'note') puntas.push(lado);
 
-    const porClave = await readLinkRecordsFor(puntas);
+    const { records: porClave, documents } = await readLinkRecordsFor(puntas);
+    const mencionados = mentionedTargets(vivos, lado, documents);
 
     setLinks(vivos);
     setRecords(porClave);
-    setGroups(linkedRowsFor(vivos, lado, new Set(porClave.keys())));
+    setGroups(linkedRowsFor(vivos, lado, new Set(porClave.keys()), mencionados));
     setIsLoading(false);
   }, [type, id]);
 

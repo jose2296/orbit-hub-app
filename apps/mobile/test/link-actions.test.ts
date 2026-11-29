@@ -19,6 +19,7 @@ import { linkIdFor, pairKeyOf } from '@orbit-hub/contracts';
  */
 
 const NOTA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const NOTA2 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const LISTA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const COLECCION = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
@@ -115,6 +116,24 @@ function filaDeVinculo(over: Partial<Link> = {}): Fila {
     payload: JSON.stringify(link),
     pending: null,
   };
+}
+
+/** Una nota cacheada con el documento que el panel lee para las menciones. */
+function filaDeNota(document: string, id = NOTA): Fila {
+  return {
+    entity: 'note',
+    entityId: id,
+    version: 1,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    deletedAt: null,
+    payload: JSON.stringify({ id, title: 'Nota', document }),
+    pending: null,
+  };
+}
+
+/** Un chip de mencion, con la forma que valida `mentionsOf`. */
+function mencion(type: string, id: string): string {
+  return `<p><mention text="x" indicator="@" type="${type}" id="${id}">x</mention></p>`;
 }
 
 beforeEach(() => {
@@ -257,6 +276,57 @@ describe('unlinkLink', () => {
     expect(operaciones).toEqual([]);
     expect(filas[0]?.deletedAt).toBeNull();
   });
+
+  it('no desenlaza un manual cuyo par la nota tambien menciona', async () => {
+    // El caso que dejaba el panel y la nota en desacuerdo: la fila es manual, la
+    // nota enlaza la lista a mano y ademas la menciona con un `@`. La lapida del
+    // manual gana en la reconciliacion y el chip sigue escrito, asi que el panel
+    // decia "no hay vínculo" y el texto seguia citando la lista. Mientras el
+    // documento la mencione, el par es del texto.
+    filas.push(filaDeVinculo());
+    filas.push(filaDeNota(mencion('list', LISTA)));
+
+    const desenlazado = await unlinkLink(derivado('note', NOTA, 'list', LISTA));
+
+    expect(desenlazado).toBe(false);
+    expect(operaciones).toEqual([]);
+    expect(filas.find((fila) => fila.entityId === derivado('note', NOTA, 'list', LISTA))?.deletedAt)
+      .toBeNull();
+  });
+
+  it('tampoco cuando la mencion esta en el documento del otro extremo', async () => {
+    // El par es el mismo mire desde donde mire: la nota destino que menciona a
+    // esta nota tambien lo escribe, y la regla no depende de cual punta se abrio.
+    filas.push(
+      filaDeVinculo({
+        id: derivado('note', NOTA, 'note', NOTA2),
+        fromType: 'note',
+        fromId: NOTA,
+        toType: 'note',
+        toId: NOTA2,
+      }),
+    );
+    filas.push(filaDeNota(mencion('note', NOTA), NOTA2));
+
+    const desenlazado = await unlinkLink(derivado('note', NOTA, 'note', NOTA2));
+
+    expect(desenlazado).toBe(false);
+    expect(operaciones).toEqual([]);
+    expect(filas.find((fila) => fila.entityId === derivado('note', NOTA, 'note', NOTA2))?.deletedAt)
+      .toBeNull();
+  });
+
+  it('desenlaza el manual cuando la nota ya no menciona el par', async () => {
+    // Quitar el `@` devuelve el vínculo al panel: la regla no es un candado,
+    // sigue al documento.
+    filas.push(filaDeVinculo());
+    filas.push(filaDeNota('<p>Solo texto, sin chips</p>'));
+
+    const desenlazado = await unlinkLink(derivado('note', NOTA, 'list', LISTA));
+
+    expect(desenlazado).toBe(true);
+    expect(deletes()).toHaveLength(1);
+  });
 });
 
 describe('readLinkRecordsFor', () => {
@@ -275,7 +345,7 @@ describe('readLinkRecordsFor', () => {
       pending: null,
     });
 
-    const leidos = await readLinkRecordsFor([{ type: 'note', id: NOTA.toUpperCase() }]);
+    const { records: leidos } = await readLinkRecordsFor([{ type: 'note', id: NOTA.toUpperCase() }]);
 
     expect([...leidos.values()].map((record) => record.name)).toEqual(['Nota de viaje']);
   });
@@ -303,7 +373,7 @@ describe('readLinkRecordsFor', () => {
       pending: null,
     });
 
-    const leidos = await readLinkRecordsFor([
+    const { records: leidos } = await readLinkRecordsFor([
       { type: 'note', id: NOTA },
       { type: 'collection', id: COLECCION },
     ]);
@@ -313,5 +383,25 @@ describe('readLinkRecordsFor', () => {
       name: 'Nota de viaje',
       route: `/(app)/note/${NOTA}`,
     });
+  });
+
+  it('devuelve el documento de la nota aunque no se pueda pintar el registro', async () => {
+    // Una nota sin titulo no es un chip con nombre, pero su documento si tiene
+    // que llegar: es el que dice si un enlace manual esta ademas escrito, y sin
+    // el la regla fallaria abierta por un titulo vacio.
+    filas.push({
+      entity: 'note',
+      entityId: NOTA,
+      version: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      payload: JSON.stringify({ id: NOTA, title: '', document: mencion('list', LISTA) }),
+      pending: null,
+    });
+
+    const { records, documents } = await readLinkRecordsFor([{ type: 'note', id: NOTA }]);
+
+    expect(records.size).toBe(0);
+    expect(documents.get(endKey({ type: 'note', id: NOTA }))).toBe(mencion('list', LISTA));
   });
 });
