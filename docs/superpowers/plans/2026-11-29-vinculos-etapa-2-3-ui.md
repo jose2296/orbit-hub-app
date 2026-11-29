@@ -87,7 +87,7 @@ Run: `cd apps/mobile && npx vitest run test/link-reconcile.test.ts && cd ../.. &
 - Test: `apps/mobile/test/linked-entities.test.ts`
 
 **Interfaces:**
-- Consumes: `store.listCached('link')`, `linkIdFor`, `pairKeyOf`, `MentionPickerSheet` (ampliado con `list_item` y `collection`), `updateBookmarkAction`-style actions.
+- Consumes: `store.listCached('link')`, `linkIdFor`, `pairKeyOf`, y un selector propio del panel (no se toca `MentionPickerSheet`: su `MentionPick.type` es `MentionType`, y ampliarlo rompería el picker del diario o insertaría un chip que el parser rechaza). El selector del panel usa `LinkType` y lee los registros de mención más `list_item` y `collection`.
 - Produces:
   - `useLinks(entity: { type: LinkType; id: string })` → `{ links, isLoading, link, unlink }`
   - `linkedRowsFor(links, side)` pura: dado un vínculo y un extremo, devuelve el otro extremo (`{type, id}`) y agrupa por tipo.
@@ -99,7 +99,9 @@ Run: `cd apps/mobile && npx vitest run test/link-reconcile.test.ts && cd ../.. &
 
 - [ ] **Step 2: Implementar el hook y la sección**
 
-`useLinks` lee de la caché y se suscribe al store (patrón `useBookmarks`). `LinkedEntitiesSection`: título, chips por tipo con icono/emoji y nombre resuelto, "no disponible" apagado, "Nada enlazado todavía" con botón, acción de enlazar que abre `MentionPickerSheet`, y desenlazar con confirmación que escribe un tombstone del vínculo, nunca de las entidades.
+`useLinks` lee de la caché y se suscribe al store (patrón `useBookmarks`). `LinkedEntitiesSection`: título, chips por tipo con icono/emoji y nombre resuelto, "no disponible" apagado, "Nada enlazado todavía" con botón, acción de enlazar que abre el selector del panel, y desenlazar con confirmación que escribe un tombstone del vínculo, nunca de las entidades.
+
+**Y el desenlazar tiene un límite, que es la decisión más importante de esta tarea:** un vínculo con `origin = 'mention'` **no se desenlaza desde el panel**. Su fuente es el texto de la nota; borrarlo aquí lo resucita en el siguiente guardado, porque el chip sigue en el documento. El panel lo muestra con la marca de que viene de una mención y no ofrece desenlazar; el camino es quitar el `@` de la nota.
 
 - [ ] **Step 3: Montar en las cuatro pantallas**
 
@@ -111,8 +113,9 @@ Run: `npm run check`.
 
 ### Task 4: Verificación conjunta
 
-- [ ] Crear una nota con `@` a una tarea: el vínculo aparece en el panel de la nota **y** en el de la tarea.
+- [ ] Crear una nota con `@` a **otra nota** (o a un bookmark, o a una lista): el vínculo aparece en el panel de la nota **y** en el del destino. Una mención a una **fila de tarea** no existe —`MENTION_TYPES` no incluye `list_item`— y no es parte de esta entrega: `list_item` y `collection` se alcanzan desde el selector del panel.
 - [ ] Quitar la mención y guardar: el vínculo desaparece de los dos lados.
+- [ ] Añadir una mención, guardar, quitarla y volver a guardar **sin sincronizar en el medio**: no queda un vínculo fantasma.
 - [ ] Enlazar a mano desde el panel de la tarea a una colección: aparece en los dos.
 - [ ] Desenlazar: las dos entidades siguen existiendo.
 - [ ] Web claro/oscuro con el arnés propio; Android para el panel (un chip que no aterriza no rompe nada).
