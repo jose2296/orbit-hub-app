@@ -19,6 +19,7 @@
 
 import { z } from 'zod';
 
+import { uuidSchema } from './common';
 import { WORKSPACE_COLORS } from './workspace';
 
 /** The most HTML a note may hold. Roughly a hundred thousand words. */
@@ -662,4 +663,69 @@ export function notePreviewBelowTitle(html: string, title: string): string {
     return body.slice(trimmed.length).replace(/^[·\s]+/, '');
   }
   return body;
+}
+
+/* ---------------------------------------------------------------- mentions -- */
+
+/**
+ * A que apuntan los chips de una nota, en el orden en que aparecen.
+ *
+ * Valida antes de extraer, y no al reves. El validador es la frontera --una nota
+ * invalida no llega a guardarse-- pero esta funcion no puede apoyarse en esa
+ * promesa sin comprobarla: el dia que un llamador la omita, extraer un `id` que
+ * no es un UUID o un tipo que la app no sabe abrir devuelve un vinculo que
+ * revienta en el INSERT, lejos del documento que lo causo. Si el documento tiene
+ * cualquier problema, la respuesta es `[]` y no una excepcion: una nota rota no
+ * tiene menciones que valgan, y una excepcion sin nombre en medio de un guardado
+ * es peor que una lista vacia.
+ *
+ * Son dos pasadas sobre el mismo texto, y esta bien: esto corre al guardar una
+ * nota, no en un bucle. Se extrae del body desenvuelto, el mismo string que se
+ * valido, para que no se pueda colar un chip en una parte del documento que el
+ * validador descarta --el `<head>` de la version web del editor--.
+ *
+ * Deduplica por `type:id` porque dos chips al mismo elemento son un vinculo, no
+ * dos: la tabla guarda relaciones, no apariciones, y el documento es el que dice
+ * cuantas veces se menciono. Se queda con la primera aparicion para que el orden
+ * sea el del texto y no el de un conjunto.
+ *
+ * Cada par se filtra ademas con `uuidSchema`, y no con la forma que usa el
+ * validador. `UUID_SHAPE` acepta cualquier variant, y `uuidSchema` --el que usa
+ * `linkSchema`-- no: un chip con `11111111-1111-1111-1111-111111111111` es un
+ * documento valido y un vinculo imposible. Se descarta el par y no se toca
+ * `checkMention`, porque apretar el validador dejaria sin poder guardar una nota
+ * que ya existe y que hoy se abre bien, y perder una mencion es menos grave que
+ * perder la nota. El filtro esta aca porque es aca donde se cruza la frontera
+ * hacia la tabla.
+ */
+export function mentionsOf(document: string): { type: MentionType; id: string }[] {
+  if (validateNoteDocument(document).length > 0) return [];
+
+  // El body desenvuelto, el mismo string que acaba de validar
+  // `validateNoteDocument`. La lista de problemas no se descarta: si el
+  // tokenizador encontrara alguno, el documento no es el que se valido --otra
+  // version del extractor, otro texto-- y devolver menciones de el seria
+  // confiar en una promesa que este pase no hizo. Es la mitad ejecutable del
+  // acoplamiento con el validador.
+  const body = unwrapDocumentHtml(document);
+  const problemas: DocumentProblem[] = [];
+  const tokens = tokenize(body, problemas);
+  if (problemas.length > 0) return [];
+
+  const seen = new Set<string>();
+  const found: { type: MentionType; id: string }[] = [];
+
+  for (const token of tokens) {
+    if (token.kind !== 'open' || token.name !== 'mention') continue;
+    const type = token.attributes['type'] as MentionType | undefined;
+    const id = token.attributes['id'];
+    if (!type || !id) continue;
+    if (!uuidSchema.safeParse(id).success) continue;
+    const key = `${type}:${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push({ type, id });
+  }
+
+  return found;
 }
