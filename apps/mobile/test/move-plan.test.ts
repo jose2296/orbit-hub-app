@@ -1,6 +1,10 @@
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { arrastradosPorMudanza, valoresDeMudanza } from "@/lib/move/plan";
+
+import { sinComentarios, src } from "./menus-test-helpers";
 
 const destino = { workspaceId: "ws-b", folderId: null };
 
@@ -11,19 +15,56 @@ describe("valoresDeMudanza", () => {
       parentId: null,
     });
     for (const kind of ["list", "note", "collection"] as const) {
-      expect(valoresDeMudanza(kind, { workspaceId: "ws-b", folderId: "f1" })).toEqual({
+      const valores = valoresDeMudanza(kind, { workspaceId: "ws-b", folderId: "f1" });
+      expect(valores).toEqual({
         workspaceId: "ws-b",
         folderId: "f1",
       });
+      // Ni la clave: una nota, una lista o una coleccion no viven dentro de una
+      // coleccion, y un `collectionId: null` de mas en su payload es una mentira.
+      expect(valores).not.toHaveProperty("collectionId");
     }
   });
 
-  it("un bookmark pierde su coleccion, que es del espacio viejo", () => {
-    expect(valoresDeMudanza("bookmark", destino)).toEqual({
+  it("un bookmark lleva la coleccion elegida junto a la carpeta", () => {
+    expect(
+      valoresDeMudanza("bookmark", {
+        workspaceId: "ws-b",
+        folderId: "f1",
+        collectionId: "c1",
+      }),
+    ).toEqual({
       workspaceId: "ws-b",
-      folderId: null,
+      folderId: "f1",
+      collectionId: "c1",
+    });
+  });
+
+  it("un bookmark a una carpeta sin coleccion manda collectionId null", () => {
+    expect(valoresDeMudanza("bookmark", { workspaceId: "ws-b", folderId: "f1" })).toEqual({
+      workspaceId: "ws-b",
+      folderId: "f1",
       collectionId: null,
     });
+  });
+});
+
+/**
+ * El cableado de la hoja de mover, leido en fuente.
+ *
+ * `MovePage` pinta con React Native y no se monta sin React; lo que se rompio —una
+ * constante en lugar del tipo— es texto, y este guard lo mira. Sin el, volver a
+ * `showCollections={false}` deja los tests puros en verde y la hoja sin colecciones.
+ */
+describe("la hoja de mover ofrece colecciones solo a un bookmark", () => {
+  const pagina = sinComentarios(src(join("src", "components", "menus", "pages", "move-page.tsx")));
+
+  it("showCollections sale del tipo y no de una constante", () => {
+    expect(pagina).toMatch(/showCollections=\{ctx\.kind === "bookmark"\}/);
+  });
+
+  it("la coleccion elegida viaja al destino", () => {
+    expect(pagina).toMatch(/onMover\(\{[^}]*collectionId[^}]*\}\)/);
   });
 });
 
