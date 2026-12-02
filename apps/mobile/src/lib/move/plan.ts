@@ -12,13 +12,22 @@ export type MovibleKind = "folder" | "list" | "note" | "collection" | "bookmark"
 export interface DestinoDeMudanza {
   workspaceId: string;
   folderId: string | null;
+  /**
+   * La coleccion elegida, y solo para un bookmark.
+   *
+   * Ausente es "no se eligio ninguna": el campo viaja igual como `null` para que
+   * el servidor suelte la que tuviera en el espacio viejo.
+   */
+  collectionId?: string | null;
 }
 
 /**
  * Los campos que viajan al servidor.
  *
  * Una carpeta se cuelga de otra con `parentId` y el resto con `folderId`. Un bookmark
- * ademas suelta su coleccion: es del espacio viejo, y el servidor la resolveria igual.
+ * ademas lleva su coleccion: la que se eligio en la hoja, que puede ser del espacio
+ * destino, o `null` para dejarlo sin clasificar. Las demas clases no conocen la clave,
+ * porque no viven dentro de una coleccion.
  */
 export function valoresDeMudanza(
   kind: MovibleKind,
@@ -31,7 +40,7 @@ export function valoresDeMudanza(
     workspaceId: destino.workspaceId,
     folderId: destino.folderId,
   };
-  if (kind === "bookmark") valores["collectionId"] = null;
+  if (kind === "bookmark") valores["collectionId"] = destino.collectionId ?? null;
   return valores;
 }
 
